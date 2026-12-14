@@ -1,3 +1,7 @@
+import HomeFamillesSection from '@/components/artisans/HomeFamillesSection';
+import BoutonCompte from '@/components/compte/BoutonCompte';
+import LangueSelecteur from '@/components/LangueSelecteur';
+import { useLangue } from '@/i18n';
 import { getResource } from '@/services/api';
 import { filtrerAgentsVisibles } from '@/utils/djamabizz';
 import { getStatutIndisponible } from '@/utils/statutPropriete';
@@ -13,6 +17,7 @@ import {
   FlatList,
   Image,
   ImageBackground,
+  ImageSourcePropType,
   Modal,
   ScrollView,
   StyleSheet,
@@ -78,63 +83,97 @@ interface Notification {
 }
 
 // ======================== DONNÉES STATIQUES ========================
-const propertyCategories = [
-  { id: '1', name: 'Appartements', search: 'appartement', image: 'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=200&q=80', icon: 'business' },
-  { id: '2', name: 'Duplex', search: 'duplex', image: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=200&q=80', icon: 'layers' },
-  { id: '3', name: 'Terrains', search: 'terrain', image: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=200&q=80', icon: 'map' },
-  { id: '4', name: 'Villas', search: 'villas', image: 'https://images.unsplash.com/photo-1568605114967-8130f3a36994?w=200&q=80', icon: 'ribbon' },
-  { id: '5', name: 'Entrepôts', search: 'entrepot', image: 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=200&q=80', icon: 'warehouse' },
-  { id: '6', name: 'Commerces', search: 'commerce', image: 'https://images.unsplash.com/photo-1441986300917-64674bd600d8?w=200&q=80', icon: 'storefront' },
-  { id: '7', name: 'Autres', search: 'autres', image: 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?w=200&q=80', icon: 'apps' }
+// Textes bilingues résolus dans les composants via `texte[langue]`.
+type TexteBilingue = { fr: string; en: string };
+
+const propertyCategories: { id: string; name: TexteBilingue; search: string; image: ImageSourcePropType; icon: string }[] = [
+  { id: '1', name: { fr: 'Appartements', en: 'Apartments' }, search: 'appartement', image: require('../../assets/images/accueil/cat-appartement.jpg'), icon: 'business' },
+  { id: '2', name: { fr: 'Duplex', en: 'Duplexes' }, search: 'duplex', image: require('../../assets/images/accueil/cat-duplex.jpg'), icon: 'layers' },
+  { id: '3', name: { fr: 'Terrains', en: 'Land' }, search: 'terrain', image: require('../../assets/images/accueil/cat-terrain.jpg'), icon: 'map' },
+  { id: '4', name: { fr: 'Villas', en: 'Villas' }, search: 'villas', image: require('../../assets/images/accueil/cat-villa.jpg'), icon: 'ribbon' },
+  { id: '5', name: { fr: 'Entrepôts', en: 'Warehouses' }, search: 'entrepot', image: require('../../assets/images/accueil/cat-entrepot.jpg'), icon: 'warehouse' },
+  { id: '6', name: { fr: 'Commerces', en: 'Shops' }, search: 'commerce', image: require('../../assets/images/accueil/cat-commerce.jpg'), icon: 'storefront' },
+  { id: '7', name: { fr: 'Autres', en: 'Other' }, search: 'autres', image: require('../../assets/images/accueil/cat-autre.jpg'), icon: 'apps' }
 ];
 
 const PROMO_ITEM_WIDTH = width - 48;
 
-const realEstatePromotions = [
+const realEstatePromotions: {
+  id: string;
+  title: TexteBilingue;
+  subtitle: TexteBilingue;
+  image: ImageSourcePropType;
+  colors: string[];
+  badge: TexteBilingue;
+}[] = [
   {
     id: 'p1',
-    title: "Frais d'agence\n−50%",
-    subtitle: 'Sur toutes les ventes du mois',
-    image: 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?w=800&q=80',
+    title: { fr: "Frais d'agence\n−50%", en: 'Agency fees\n−50%' },
+    subtitle: { fr: 'Sur toutes les ventes du mois', en: "On all of this month's sales" },
+    image: require('../../assets/images/accueil/promo-agence.jpg'),
     colors: ['#065483', '#0a7abf'],
-    badge: '🔥 Limité',
+    badge: { fr: '🔥 Limité', en: '🔥 Limited' },
   },
   {
     id: 'p2',
-    title: 'Offre\nInvestisseur',
-    subtitle: 'Réduction sur lots multiples',
-    image: 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?w=800&q=80',
+    title: { fr: 'Offre\nInvestisseur', en: 'Investor\nOffer' },
+    subtitle: { fr: 'Réduction sur lots multiples', en: 'Discount on multi-unit purchases' },
+    image: require('../../assets/images/accueil/promo-agence.jpg'),
     colors: ['#B45309', '#EC9107'],
-    badge: '⚡ Exclusif',
+    badge: { fr: '⚡ Exclusif', en: '⚡ Exclusive' },
   },
   {
     id: 'p3',
-    title: 'Visite Virtuelle\nGratuite',
-    subtitle: 'Pour toute demande en ligne',
-    image: 'https://images.unsplash.com/photo-1582407947304-fd86f028f716?w=800&q=80',
+    title: { fr: 'Visite Virtuelle\nGratuite', en: 'Free Virtual\nTour' },
+    subtitle: { fr: 'Pour toute demande en ligne', en: 'For any online request' },
+    image: require('../../assets/images/accueil/promo-visite.jpg'),
     colors: ['#1e3a5f', '#2C3E50'],
-    badge: '🎁 Offert',
+    badge: { fr: '🎁 Offert', en: '🎁 Free' },
   },
   {
     id: 'p4',
-    title: 'Pack Rénovation\nOffert',
-    subtitle: 'Pour les maisons anciennes',
-    image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=800&q=80',
+    title: { fr: 'Pack Rénovation\nOffert', en: 'Free Renovation\nPackage' },
+    subtitle: { fr: 'Pour les maisons anciennes', en: 'For older homes' },
+    image: require('../../assets/images/accueil/promo-renovation.jpg'),
     colors: ['#065F46', '#16A34A'],
-    badge: '✨ Nouveau',
+    badge: { fr: '✨ Nouveau', en: '✨ New' },
   },
 ];
 
+// Libellés anglais des catégories d'articles (clés renvoyées par l'API) ;
+// en français, la valeur brute reste affichée comme auparavant.
+const BLOG_CATEGORIES_EN: Record<string, string> = {
+  investissement: 'Investment',
+  marche: 'Market',
+  conseils: 'Advice',
+  renovation: 'Renovation',
+  legal: 'Legal',
+  finance: 'Finance',
+  construction: 'Construction',
+  gestion: 'Management',
+  commercial: 'Commercial',
+  ecologie: 'Ecology',
+  location: 'Rent',
+};
+
+// Libellés anglais des statuts « indisponibles » (Réservé, Loué, Vendu…).
+const STATUTS_INDISPONIBLES_EN: Record<string, string> = {
+  reserve: 'Reserved',
+  loue: 'Rented',
+  vendu: 'Sold',
+  archived: 'Unavailable',
+};
+
 const rentImages = [
-  'https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=400&q=80',
-  'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=400&q=80',
-  'https://images.unsplash.com/photo-1493809842364-78817add7ffb?w=400&q=80',
+  require('../../assets/images/accueil/louer-1.jpg'),
+  require('../../assets/images/accueil/louer-2.jpg'),
+  require('../../assets/images/accueil/louer-3.jpg'),
 ];
 
 const publishImages = [
-  'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=400&q=80',
-  'https://images.unsplash.com/photo-1600585154526-990dced4db0d?w=400&q=80',
-  'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=400&q=80',
+  require('../../assets/images/accueil/publier-1.jpg'),
+  require('../../assets/images/accueil/publier-2.jpg'),
+  require('../../assets/images/accueil/cat-duplex.jpg'),
 ];
 
 // ======================== FONCTIONS DE COMPARAISON ========================
@@ -168,18 +207,22 @@ const SectionHeader = ({
   title: string;
   subtitle?: string;
   onSeeAll: () => void;
-}) => (
-  <View style={styles.sectionHeader}>
-    <View>
-      <Text style={styles.sectionTitle}>{title}</Text>
-      {subtitle && <Text style={styles.sectionSubtitle}>{subtitle}</Text>}
+}) => {
+  const { tr } = useLangue();
+
+  return (
+    <View style={styles.sectionHeader}>
+      <View>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        {subtitle && <Text style={styles.sectionSubtitle}>{subtitle}</Text>}
+      </View>
+      <TouchableOpacity style={styles.seeAllBtn} onPress={onSeeAll} activeOpacity={0.7}>
+        <Text style={styles.seeAllText}>{tr('Voir tout', 'See all')}</Text>
+        <Ionicons name="arrow-forward" size={14} color="#065483" />
+      </TouchableOpacity>
     </View>
-    <TouchableOpacity style={styles.seeAllBtn} onPress={onSeeAll} activeOpacity={0.7}>
-      <Text style={styles.seeAllText}>Voir tout</Text>
-      <Ionicons name="arrow-forward" size={14} color="#065483" />
-    </TouchableOpacity>
-  </View>
-);
+  );
+};
 
 // ======================== COMPOSANT NOTIFICATION MODAL ========================
 const NotificationsModal = ({
@@ -195,6 +238,7 @@ const NotificationsModal = ({
   onMarkAllRead: () => void;
   onPressNotification: (notif: Notification) => void;
 }) => {
+  const { tr } = useLangue();
   const unreadCount = notifications.filter(n => !n.read).length;
 
   return (
@@ -205,18 +249,26 @@ const NotificationsModal = ({
           {/* Header */}
           <View style={styles.notifPanelHeader}>
             <View>
-              <Text style={styles.notifPanelTitle}>Notifications</Text>
+              <Text style={styles.notifPanelTitle}>{tr('Notifications', 'Notifications')}</Text>
               {unreadCount > 0 && (
-                <Text style={styles.notifPanelSub}>{unreadCount} non lue{unreadCount > 1 ? 's' : ''}</Text>
+                <Text style={styles.notifPanelSub}>
+                  {tr(`${unreadCount} non lue${unreadCount > 1 ? 's' : ''}`, `${unreadCount} unread`)}
+                </Text>
               )}
             </View>
             <View style={styles.notifHeaderActions}>
               {unreadCount > 0 && (
                 <TouchableOpacity style={styles.markAllBtn} onPress={onMarkAllRead} activeOpacity={0.7}>
-                  <Text style={styles.markAllText}>Tout lire</Text>
+                  <Text style={styles.markAllText}>{tr('Tout lire', 'Mark all as read')}</Text>
                 </TouchableOpacity>
               )}
-              <TouchableOpacity style={styles.closeBtn} onPress={onClose} activeOpacity={0.7}>
+              <TouchableOpacity
+                style={styles.closeBtn}
+                onPress={onClose}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel={tr('Fermer', 'Close')}
+              >
                 <Ionicons name="close" size={20} color="#64748b" />
               </TouchableOpacity>
             </View>
@@ -270,9 +322,10 @@ const ActionCardWithSlider = ({
   route: string;
   colors: [string, string];
   icon: string;
-  images: string[];
+  images: ImageSourcePropType[];
   imageOnLeft: boolean;
 }) => {
+  const { tr } = useLangue();
   const [currentImg, setCurrentImg] = useState(0);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -290,7 +343,7 @@ const ActionCardWithSlider = ({
       {images.map((img, i) => (
         <Image
           key={i}
-          source={{ uri: img }}
+          source={img}
           style={[
             styles.actionCardImage,
             { opacity: i === currentImg ? 1 : 0 },
@@ -328,7 +381,7 @@ const ActionCardWithSlider = ({
         onPress={() => router.push(route as any)}
         activeOpacity={0.85}
       >
-        <Text style={styles.actionChipText2}>Découvrir</Text>
+        <Text style={styles.actionChipText2}>{tr('Découvrir', 'Discover')}</Text>
         <Ionicons name="arrow-forward" size={13} color="#fff" />
       </TouchableOpacity>
     </LinearGradient>
@@ -357,6 +410,7 @@ const ActionCardWithSlider = ({
 
 // ======================== COMPOSANT PRINCIPAL ========================
 export default function HomeScreen() {
+  const { tr, langue, locale } = useLangue();
   const [featuredProperties, setFeaturedProperties] = useState<Property[]>([]);
   const [topAgents, setTopAgents] = useState<Agent[]>([]);
   const [latestBlogs, setLatestBlogs] = useState<Blog[]>([]);
@@ -519,6 +573,13 @@ export default function HomeScreen() {
     if (searchQuery.trim()) router.push({ pathname: '/property', params: { search: searchQuery.trim() } });
   };
 
+  // Libellé du statut « indisponible » (Réservé, Loué, Vendu…) dans la langue choisie.
+  const libelleStatut = (statut?: string) => {
+    const info = getStatutIndisponible(statut);
+    if (!info) return undefined;
+    return (langue === 'en' && statut && STATUTS_INDISPONIBLES_EN[statut]) || info.label;
+  };
+
   // ======================== SOUS-COMPOSANTS ========================
   const CategoryCard = ({ item }: { item: typeof propertyCategories[0] }) => (
     <TouchableOpacity
@@ -526,9 +587,9 @@ export default function HomeScreen() {
       onPress={() => router.push({ pathname: '/property', params: { type: item.search } })}
       activeOpacity={0.75}
     >
-      <Image source={{ uri: item.image }} style={styles.categoryImage} />
+      <Image source={item.image} style={styles.categoryImage} />
       <View style={styles.categoryOverlay} />
-      <Text style={styles.categoryName}>{item.name}</Text>
+      <Text style={styles.categoryName}>{item.name[langue]}</Text>
     </TouchableOpacity>
   );
 
@@ -539,17 +600,17 @@ export default function HomeScreen() {
       activeOpacity={0.92}
     >
       <LinearGradient colors={item.colors as [string, string]} style={StyleSheet.absoluteFillObject} />
-      <Image source={{ uri: item.image }} style={styles.promoImage} blurRadius={1} />
+      <Image source={item.image} style={styles.promoImage} blurRadius={1} />
       <LinearGradient
         colors={[item.colors[0] + 'ee', item.colors[1] + 'bb']}
         style={StyleSheet.absoluteFillObject}
       />
       <View style={styles.promoContent}>
         <View style={styles.promoBadge}>
-          <Text style={styles.promoBadgeText}>{item.badge}</Text>
+          <Text style={styles.promoBadgeText}>{item.badge[langue]}</Text>
         </View>
-        <Text style={styles.promoTitle}>{item.title}</Text>
-        <Text style={styles.promoSubtitle}>{item.subtitle}</Text>
+        <Text style={styles.promoTitle}>{item.title[langue]}</Text>
+        <Text style={styles.promoSubtitle}>{item.subtitle[langue]}</Text>
         <View style={styles.promoArrow}>
           <Ionicons name="arrow-forward-circle" size={32} color="rgba(255,255,255,0.85)" />
         </View>
@@ -584,13 +645,13 @@ export default function HomeScreen() {
       <LinearGradient colors={['transparent', 'rgba(0,0,0,0.55)']} style={styles.propertyGradient} />
       <View style={[styles.propertyBadge, getStatutIndisponible(property.statut) && { backgroundColor: getStatutIndisponible(property.statut)!.color }]}>
         <Text style={styles.propertyBadgeText}>
-          {getStatutIndisponible(property.statut)?.label.toUpperCase()
-            ?? (property.operation === 'vente' ? '🏷 VENTE' : '🔑 LOCATION')}
+          {libelleStatut(property.statut)?.toUpperCase()
+            ?? (property.operation === 'vente' ? tr('🏷 VENTE', '🏷 FOR SALE') : tr('🔑 LOCATION', '🔑 FOR RENT'))}
         </Text>
       </View>
       <View style={styles.propertyInfo}>
         <Text style={styles.propertyPrice}>
-          {new Intl.NumberFormat('fr-FR').format(property.prix)}{' '}
+          {new Intl.NumberFormat(locale).format(property.prix)}{' '}
           <Text style={styles.propertyDevise}>{property.devise}</Text>
         </Text>
         <Text style={styles.propertyTitle} numberOfLines={1}>{property.titre}</Text>
@@ -608,7 +669,7 @@ export default function HomeScreen() {
           {property.chambres > 0 && (
             <View style={styles.propertyMetaItem}>
               <Ionicons name="bed" size={12} color="rgba(255,255,255,0.8)" />
-              <Text style={styles.propertyMetaText}>{property.chambres} ch.</Text>
+              <Text style={styles.propertyMetaText}>{tr(`${property.chambres} ch.`, `${property.chambres} bd`)}</Text>
             </View>
           )}
         </View>
@@ -638,7 +699,7 @@ export default function HomeScreen() {
       <Text style={styles.agentName} numberOfLines={1}>
         {agent.utilisateur.prenom} {agent.utilisateur.nom}
       </Text>
-      <Text style={styles.agentTitle} numberOfLines={1}>{agent.titre || 'Agent Immobilier'}</Text>
+      <Text style={styles.agentTitle} numberOfLines={1}>{agent.titre || tr('Agent Immobilier', 'Real Estate Agent')}</Text>
       <View style={styles.agentRating}>
         {[1, 2, 3, 4, 5].map(s => (
           <Ionicons
@@ -669,12 +730,16 @@ export default function HomeScreen() {
       />
       <View style={styles.blogContent}>
         <View style={styles.blogCategoryPill}>
-          <Text style={styles.blogCategoryText}>{blog.categorie}</Text>
+          <Text style={styles.blogCategoryText}>
+            {langue === 'en' ? BLOG_CATEGORIES_EN[blog.categorie] || blog.categorie : blog.categorie}
+          </Text>
         </View>
         <Text style={styles.blogTitle} numberOfLines={2}>{blog.titre}</Text>
         <View style={styles.blogFooter}>
           <Ionicons name="time-outline" size={12} color="#94a3b8" />
-          <Text style={styles.blogReadTime}>{blog.temps_lecture} min de lecture</Text>
+          <Text style={styles.blogReadTime}>
+            {tr(`${blog.temps_lecture} min de lecture`, `${blog.temps_lecture} min read`)}
+          </Text>
         </View>
       </View>
     </TouchableOpacity>
@@ -698,36 +763,53 @@ export default function HomeScreen() {
             style={styles.heroOverlay}
           >
             <View style={styles.heroTopRow}>
-              <View>
-                <Text style={styles.heroTitle}>Trouvez votre{'\n'}bien en Guinée</Text>
+              <View style={styles.heroTitleWrap}>
+                <Text style={styles.heroTitle} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}>
+                  {tr('Trouvez votre\nbien en Guinée', 'Find your\nhome in Guinea')}
+                </Text>
               </View>
 
-              {/* Bouton notification avec badge */}
-              <TouchableOpacity
-                style={styles.heroNotifBtn}
-                onPress={() => setShowNotifications(true)}
-                activeOpacity={0.8}
-              >
-                <Ionicons name="notifications-outline" size={22} color="#fff" />
-                {unreadCount > 0 && (
-                  <View style={styles.notifBadge}>
-                    <Text style={styles.notifBadgeText}>
-                      {unreadCount > 9 ? '9+' : unreadCount}
-                    </Text>
-                  </View>
-                )}
-              </TouchableOpacity>
+              <View style={styles.heroActions}>
+                {/* Sélecteur de langue « FR | EN » */}
+                <LangueSelecteur />
+
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  {/* Accès « Mon compte » (favoris, demandes de devis, abonnement…) */}
+                  <BoutonCompte />
+
+                  {/* Bouton notification avec badge */}
+                  <TouchableOpacity
+                    style={styles.heroNotifBtn}
+                    onPress={() => setShowNotifications(true)}
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={tr('Notifications', 'Notifications')}
+                  >
+                    <Ionicons name="notifications-outline" size={22} color="#fff" />
+                    {unreadCount > 0 && (
+                      <View style={styles.notifBadge}>
+                        <Text style={styles.notifBadgeText}>
+                          {unreadCount > 9 ? '9+' : unreadCount}
+                        </Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
             </View>
 
             <Text style={styles.heroSubtitle}>
-              Shopimmobilier, la référence immobilière en Guinée
+              {tr(
+                'Shopimmobilier, la référence immobilière en Guinée',
+                "Shopimmobilier, Guinea's leading real estate platform"
+              )}
             </Text>
 
             <View style={styles.searchWrapper}>
               <Ionicons name="search-outline" size={20} color="#065483" style={styles.searchIcon} />
               <TextInput
                 style={styles.searchInput}
-                placeholder="Ville, quartier, référence…"
+                placeholder={tr('Ville, quartier, référence…', 'City, neighbourhood, reference…')}
                 placeholderTextColor="#94a3b8"
                 value={searchQuery}
                 onChangeText={setSearchQuery}
@@ -735,7 +817,7 @@ export default function HomeScreen() {
                 returnKeyType="search"
               />
               <TouchableOpacity style={styles.searchBtn} onPress={handleSearch} activeOpacity={0.85}>
-                <Text style={styles.searchBtnText}>Chercher</Text>
+                <Text style={styles.searchBtnText}>{tr('Chercher', 'Search')}</Text>
               </TouchableOpacity>
             </View>
           </LinearGradient>
@@ -744,8 +826,8 @@ export default function HomeScreen() {
         {/* ── Catégories ── */}
         <View style={styles.section2}>
           <SectionHeader
-            title="Parcourir par type"
-            subtitle="Trouvez selon vos besoins"
+            title={tr('Parcourir par type', 'Browse by type')}
+            subtitle={tr('Trouvez selon vos besoins', 'Find what suits your needs')}
             onSeeAll={() => router.push('/property')}
           />
           <FlatList
@@ -761,8 +843,8 @@ export default function HomeScreen() {
         {/* ── Promotions ── */}
         <View style={styles.section}>
           <SectionHeader
-            title="Offres & Promotions"
-            subtitle="Profitez avant expiration"
+            title={tr('Offres & Promotions', 'Offers & Promotions')}
+            subtitle={tr('Profitez avant expiration', 'Grab them before they expire')}
             onSeeAll={() => router.push({ pathname: '/property', params: { promo: 'true' } })}
           />
           <FlatList
@@ -795,12 +877,12 @@ export default function HomeScreen() {
         {loading && featuredProperties.length === 0 ?
           <View style={styles.loaderContainer}>
             <ActivityIndicator size="large" color="#065483" />
-            <Text style={styles.loaderText}>Chargement en cours…</Text>
+            <Text style={styles.loaderText}>{tr('Chargement en cours…', 'Loading…')}</Text>
           </View> :
           <View style={styles.section2}>
             <SectionHeader
-              title="Propriétés en vedette"
-              subtitle="Sélection du moment"
+              title={tr('Propriétés en vedette', 'Featured properties')}
+              subtitle={tr('Sélection du moment', 'Our current picks')}
               onSeeAll={() => router.push('/property')}
             />
             <FlatList
@@ -820,8 +902,8 @@ export default function HomeScreen() {
         {topAgents.length > 0 && (
         <View style={styles.section}>
           <SectionHeader
-            title="Nos meilleurs agents"
-            subtitle="Experts certifiés & disponibles"
+            title={tr('Nos meilleurs agents', 'Our top agents')}
+            subtitle={tr('Experts certifiés & disponibles', 'Certified & available experts')}
             onSeeAll={() => router.push('/agent')}
           />
           <FlatList
@@ -835,11 +917,14 @@ export default function HomeScreen() {
         </View>
         )}
 
+        {/* ── Artisans qualifiés (masquée si l'API ne renvoie rien) ── */}
+        <HomeFamillesSection />
+
         {/* ── Blog ── */}
         <View style={styles.section}>
           <SectionHeader
-            title="Derniers articles"
-            subtitle="Conseils & tendances immobilier"
+            title={tr('Derniers articles', 'Latest articles')}
+            subtitle={tr('Conseils & tendances immobilier', 'Real estate tips & trends')}
             onSeeAll={() => router.push('/blog')}
           />
           <FlatList
@@ -854,11 +939,11 @@ export default function HomeScreen() {
 
         {/* ── Action Cards (nouvelle version) ── */}
         <View style={styles.actionSection}>
-          <Text style={styles.actionSectionTitle}>Que souhaitez-vous faire ?</Text>
+          <Text style={styles.actionSectionTitle}>{tr('Que souhaitez-vous faire ?', 'What would you like to do?')}</Text>
 
           <ActionCardWithSlider
-            title="Je cherche à louer"
-            description="Trouvez la location idéale parmi nos offres"
+            title={tr('Je cherche à louer', "I'm looking to rent")}
+            description={tr('Trouvez la location idéale parmi nos offres', 'Find the ideal rental among our listings')}
             route="/demandeurs"
             colors={['#065483', '#0a7abf']}
             icon="home-outline"
@@ -867,8 +952,8 @@ export default function HomeScreen() {
           />
 
           <ActionCardWithSlider
-            title="Je publie mon bien"
-            description="Mettez votre propriété en avant rapidement"
+            title={tr('Je publie mon bien', 'List my property')}
+            description={tr('Mettez votre propriété en avant rapidement', 'Showcase your property quickly')}
             route="/publierbien"
             colors={['#B45309', '#EC9107']}
             icon="add-circle-outline"
@@ -902,7 +987,11 @@ export default function HomeScreen() {
               <Text style={styles.fullMessageTitle}>
                 {selectedNotification?.title}
               </Text>
-              <TouchableOpacity onPress={() => setShowFullMessageModal(false)}>
+              <TouchableOpacity
+                onPress={() => setShowFullMessageModal(false)}
+                accessibilityRole="button"
+                accessibilityLabel={tr('Fermer', 'Close')}
+              >
                 <Ionicons name="close" size={24} color="#64748b" />
               </TouchableOpacity>
             </View>
@@ -915,7 +1004,7 @@ export default function HomeScreen() {
               style={styles.fullMessageCloseBtn}
               onPress={() => setShowFullMessageModal(false)}
             >
-              <Text style={styles.fullMessageCloseText}>Fermer</Text>
+              <Text style={styles.fullMessageCloseText}>{tr('Fermer', 'Close')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -967,12 +1056,20 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     marginBottom: 12,
   },
+  heroTitleWrap: {
+    flex: 1,
+    marginRight: 8,
+  },
   heroTitle: {
     fontSize: 34,
     fontWeight: '800',
     color: '#ffffff',
     lineHeight: 40,
     letterSpacing: -0.5,
+  },
+  heroActions: {
+    alignItems: 'flex-end',
+    gap: 8,
   },
   heroNotifBtn: {
     width: 44,
@@ -981,7 +1078,6 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.15)',
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 24,
   },
   notifBadge: {
     position: 'absolute',

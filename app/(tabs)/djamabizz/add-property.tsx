@@ -1,40 +1,57 @@
-import useDjamabizzGuard from '@/hooks/useDjamabizzGuard';
+import {
+  FORM_COLORS,
+  FORM_RADIUS,
+  FormAlert,
+  FormButton,
+  FormChips,
+  FormDateInput,
+  FormField,
+  FormInput,
+  FormNavigation,
+  FormRow,
+  FormScreen,
+  FormSection,
+  FormSegmented,
+  FormSelect,
+  FormStepper,
+  formatDateCourte,
+} from '@/components/form';
+import useDjamabizzGuard, { useEspaceOngletsDjamabizz } from '@/hooks/useDjamabizzGuard';
 import { useFormulaireClavier } from '@/hooks/useFormulaireClavier';
+import { useLangue } from '@/i18n';
 import { postFile } from '@/services/api';
 import { showAlert } from '@/utils/alert';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView, StyleSheet,
-  Text, TextInput, TouchableOpacity,
-  View,
-} from 'react-native';
+import { useFocusEffect, useRouter, type Href } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { BackHandler, Image, Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
+
+type Tr = (fr: string, en: string) => string;
+type OptionTraduite = { fr: string; en: string; value: string };
+
+/** Options d'un sélecteur dans la langue courante (résolu dans le composant). */
+const traduire = (options: OptionTraduite[], tr: Tr) => options.map((o) => ({ label: tr(o.fr, o.en), value: o.value }));
 
 // Mêmes listes que l'écran « Modifier une propriété », pour que les deux
 // formulaires proposent exactement les mêmes choix.
-const TYPE_OPTIONS = [
-  { label: 'Appartement', value: 'appartement' },
-  { label: 'Maison', value: 'maison' },
-  { label: 'Terrain', value: 'terrain' },
-  { label: 'Commerce', value: 'commerce' },
-  { label: 'Bureau', value: 'bureau' },
+const TYPE_OPTIONS: OptionTraduite[] = [
+  { fr: 'Appartement', en: 'Apartment', value: 'appartement' },
+  { fr: 'Maison', en: 'House', value: 'maison' },
+  { fr: 'Terrain', en: 'Land', value: 'terrain' },
+  { fr: 'Commerce', en: 'Retail space', value: 'commerce' },
+  { fr: 'Bureau', en: 'Office', value: 'bureau' },
 ];
-const OPERATION_OPTIONS = [
-  { label: 'À vendre', value: 'vente' },
-  { label: 'À louer', value: 'location' },
+const OPERATION_OPTIONS: OptionTraduite[] = [
+  { fr: 'À vendre', en: 'For sale', value: 'vente' },
+  { fr: 'À louer', en: 'For rent', value: 'location' },
 ];
-const ETAT_OPTIONS = [
-  { label: 'Neuf', value: 'neuf' },
-  { label: 'Excellent', value: 'excellent' },
-  { label: 'Bon', value: 'bon' },
-  { label: 'À rénover', value: 'renovation' },
-  { label: 'À rénover complètement', value: 'a_renover' },
+const ETAT_OPTIONS: OptionTraduite[] = [
+  { fr: 'Neuf', en: 'New', value: 'neuf' },
+  { fr: 'Excellent', en: 'Excellent', value: 'excellent' },
+  { fr: 'Bon', en: 'Good', value: 'bon' },
+  { fr: 'À rénover', en: 'Needs renovation', value: 'renovation' },
+  { fr: 'À rénover complètement', en: 'Needs full renovation', value: 'a_renover' },
 ];
 const DEVISE_OPTIONS = [
   { label: 'GNF', value: 'GNF' },
@@ -43,33 +60,58 @@ const DEVISE_OPTIONS = [
   { label: 'XOF', value: 'XOF' },
 ];
 // « Mettre en vedette » est volontairement absent : réservé au web.
-const STATUT_OPTIONS = [
-  { label: 'Disponible', value: 'disponible' },
-  { label: 'Réservé', value: 'reserve' },
-  { label: 'Vendu', value: 'vendu' },
-  { label: 'Loué', value: 'loue' },
-  { label: 'Archivé', value: 'archived' },
+const STATUT_OPTIONS: OptionTraduite[] = [
+  { fr: 'Disponible', en: 'Available', value: 'disponible' },
+  { fr: 'Réservé', en: 'Reserved', value: 'reserve' },
+  { fr: 'Vendu', en: 'Sold', value: 'vendu' },
+  { fr: 'Loué', en: 'Rented', value: 'loue' },
+  { fr: 'Archivé', en: 'Archived', value: 'archived' },
 ];
-const EQUIPEMENTS = [
-  { key: 'meuble', label: 'Meublé', icon: 'bed-outline' },
-  { key: 'climatisation', label: 'Climatisation', icon: 'snow-outline' },
-  { key: 'chauffage', label: 'Chauffage', icon: 'flame-outline' },
-  { key: 'internet', label: 'Internet', icon: 'wifi-outline' },
-  { key: 'piscine', label: 'Piscine', icon: 'water-outline' },
-  { key: 'jardin', label: 'Jardin', icon: 'leaf-outline' },
-  { key: 'terrasse', label: 'Terrasse', icon: 'sunny-outline' },
-  { key: 'parking', label: 'Parking', icon: 'car-outline' },
-  { key: 'ascenseur', label: 'Ascenseur', icon: 'elevator-outline' },
-  { key: 'gardiennage', label: 'Gardiennage', icon: 'shield-outline' },
-  { key: 'camera', label: 'Caméra', icon: 'camera-outline' },
-] as const;
+const EQUIPEMENTS: { key: string; fr: string; en: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { key: 'meuble', fr: 'Meublé', en: 'Furnished', icon: 'bed-outline' },
+  { key: 'climatisation', fr: 'Climatisation', en: 'Air conditioning', icon: 'snow-outline' },
+  { key: 'chauffage', fr: 'Chauffage', en: 'Heating', icon: 'flame-outline' },
+  { key: 'internet', fr: 'Internet', en: 'Internet', icon: 'wifi-outline' },
+  { key: 'piscine', fr: 'Piscine', en: 'Swimming pool', icon: 'water-outline' },
+  { key: 'jardin', fr: 'Jardin', en: 'Garden', icon: 'leaf-outline' },
+  { key: 'terrasse', fr: 'Terrasse', en: 'Terrace', icon: 'sunny-outline' },
+  { key: 'parking', fr: 'Parking', en: 'Parking', icon: 'car-outline' },
+  { key: 'ascenseur', fr: 'Ascenseur', en: 'Lift', icon: 'swap-vertical-outline' },
+  { key: 'gardiennage', fr: 'Gardiennage', en: 'Security guard', icon: 'shield-outline' },
+  { key: 'camera', fr: 'Caméra', en: 'Security camera', icon: 'camera-outline' },
+];
+
+const ETAPES = {
+  fr: ['Informations', 'Caractéristiques', 'Localisation', 'Photos et vidéo', 'Publication'],
+  en: ['Details', 'Features', 'Location', 'Photos & video', 'Publishing'],
+};
+const ETAPE_LOCALISATION = 2;
+const ETAPE_PHOTOS = 3;
+const DERNIERE_ETAPE = ETAPES.fr.length - 1;
+// Champs obligatoires vérifiés avant de quitter chaque étape.
+const CHAMPS_REQUIS: Record<number, string[]> = {
+  0: ['titre', 'description', 'prix'],
+  [ETAPE_LOCALISATION]: ['adresse', 'ville'],
+};
+const MESSAGE_CHAMPS_REQUIS = {
+  fr: 'Titre, description, prix, adresse et ville sont obligatoires.',
+  en: 'Title, description, price, address and city are required.',
+};
 
 // Ordre de passage du clavier : « Entrée » suit cette liste, puis referme.
 const ORDRE_CHAMPS = [
   'titre', 'description', 'prix', 'surface', 'chambres', 'salles_de_bain',
   'cuisines', 'salons', 'garages', 'etage', 'etages_immeuble',
-  'annee_construction', 'adresse', 'ville', 'quartier', 'expire_le',
+  'annee_construction', 'adresse', 'ville', 'quartier',
 ];
+
+const formatPrix = (v: string, locale: string) => {
+  const n = Number(v);
+  return v !== '' && Number.isFinite(n) ? new Intl.NumberFormat(locale).format(n) : v;
+};
+
+const libelle = (options: { label: string; value: string }[], valeur: string) =>
+  options.find((o) => o.value === valeur)?.label || valeur;
 
 export default function AddProperty() {
   // ── Garde d'accès ────────────────────────────────────────────────────────
@@ -78,10 +120,15 @@ export default function AddProperty() {
   useDjamabizzGuard();
 
   const router = useRouter();
+  const { tr, langue, locale } = useLangue();
+  const onglets = useEspaceOngletsDjamabizz();
   const clavier = useFormulaireClavier(ORDRE_CHAMPS);
+  const { revenirEnHaut } = clavier;
+  const [etape, setEtape] = useState(0);
   const [loading, setLoading] = useState(false);
   const [images, setImages] = useState<any[]>([]);
   const [video, setVideo] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [erreurs, setErreurs] = useState<Record<string, string>>({});
 
   const [form, setForm] = useState({
     // Informations de base
@@ -102,8 +149,55 @@ export default function AddProperty() {
 
   const [equipements, setEquipements] = useState<Record<string, boolean>>({});
 
-  const set = (k: string, v: string) => setForm((p) => ({ ...p, [k]: v }));
+  // Libellés dans la langue courante.
+  const typeOptions = traduire(TYPE_OPTIONS, tr);
+  const operationOptions = traduire(OPERATION_OPTIONS, tr);
+  const etatOptions = traduire(ETAT_OPTIONS, tr);
+  const statutOptions = traduire(STATUT_OPTIONS, tr);
+  const optionsEquipements = EQUIPEMENTS.map((e) => ({ label: tr(e.fr, e.en), value: e.key, icon: e.icon }));
+  const etapes = ETAPES[langue];
+  const messageChampsRequis = tr(MESSAGE_CHAMPS_REQUIS.fr, MESSAGE_CHAMPS_REQUIS.en);
+
+  const set = (k: string, v: string) => {
+    setForm((p) => ({ ...p, [k]: v }));
+    if (erreurs[k]) setErreurs((p) => ({ ...p, [k]: '' }));
+  };
   const basculer = (k: string) => setEquipements((p) => ({ ...p, [k]: !p[k] }));
+
+  // ── Navigation entre les étapes ──────────────────────────────────────────
+  const allerA = useCallback((i: number) => {
+    Keyboard.dismiss();
+    setEtape(i);
+    revenirEnHaut();
+  }, [revenirEnHaut]);
+
+  // Bouton « retour » d'Android : revient d'abord à l'étape précédente.
+  useFocusEffect(
+    useCallback(() => {
+      const abonnement = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (etape === 0) return false;
+        allerA(etape - 1);
+        return true;
+      });
+      return () => abonnement.remove();
+    }, [etape, allerA])
+  );
+
+  /** Contrôle des champs obligatoires d'une étape avant de passer à la suivante. */
+  const verifierEtape = (i: number) => {
+    const valeurs = form as Record<string, string>;
+    const manquants = (CHAMPS_REQUIS[i] || []).filter((k) => !valeurs[k]);
+    if (manquants.length) {
+      setErreurs((p) => ({ ...p, ...Object.fromEntries(manquants.map((k) => [k, tr('Champ obligatoire', 'Required field')])) }));
+      showAlert(tr('Champs requis', 'Required fields'), messageChampsRequis);
+      return false;
+    }
+    if (i === ETAPE_PHOTOS && images.length === 0) {
+      showAlert(tr('Images requises', 'Images required'), tr('Ajoutez au moins une image.', 'Add at least one image.'));
+      return false;
+    }
+    return true;
+  };
 
   const pickImages = async () => {
     // Sur Android il faut la permission d'acces a la mediatheque : sans elle,
@@ -111,8 +205,11 @@ export default function AddProperty() {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
       showAlert(
-        'Autorisation refusée',
-        "Autorisez l'accès à vos photos dans les réglages du téléphone pour pouvoir illustrer votre annonce."
+        tr('Autorisation refusée', 'Permission denied'),
+        tr(
+          "Autorisez l'accès à vos photos dans les réglages du téléphone pour pouvoir illustrer votre annonce.",
+          'Allow access to your photos in your phone settings so you can illustrate your listing.'
+        )
       );
       return;
     }
@@ -137,7 +234,7 @@ export default function AddProperty() {
   const pickVideo = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
-      showAlert('Autorisation refusée', "Autorisez l'accès à votre galerie.");
+      showAlert(tr('Autorisation refusée', 'Permission denied'), tr("Autorisez l'accès à votre galerie.", 'Allow access to your photo library.'));
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
@@ -149,13 +246,13 @@ export default function AddProperty() {
 
     const asset = result.assets[0];
     if (asset.fileSize && asset.fileSize > 300 * 1024 * 1024) {
-      showAlert('Trop volumineux', 'La vidéo ne doit pas dépasser 300 Mo.');
+      showAlert(tr('Trop volumineux', 'File too large'), tr('La vidéo ne doit pas dépasser 300 Mo.', 'The video must not exceed 300 MB.'));
       return;
     }
     const mime = asset.mimeType || '';
     const acceptes = ['video/mp4', 'video/avi', 'video/mpeg', 'video/quicktime', 'video/x-msvideo'];
     if (!acceptes.some((t) => mime.includes(t))) {
-      showAlert('Format non supporté', 'Formats acceptés : MP4, AVI, MPEG, MOV.');
+      showAlert(tr('Format non supporté', 'Unsupported format'), tr('Formats acceptés : MP4, AVI, MPEG, MOV.', 'Accepted formats: MP4, AVI, MPEG, MOV.'));
       return;
     }
     setVideo(asset);
@@ -163,15 +260,20 @@ export default function AddProperty() {
 
   const handleSubmit = async () => {
     if (!form.titre || !form.description || !form.prix || !form.adresse || !form.ville) {
-      showAlert('Champs requis', 'Titre, description, prix, adresse et ville sont obligatoires.');
+      allerA(!form.titre || !form.description || !form.prix ? 0 : ETAPE_LOCALISATION);
+      showAlert(tr('Champs requis', 'Required fields'), messageChampsRequis);
       return;
     }
     if (images.length === 0) {
-      showAlert('Images requises', 'Ajoutez au moins une image.');
+      allerA(ETAPE_PHOTOS);
+      showAlert(tr('Images requises', 'Images required'), tr('Ajoutez au moins une image.', 'Add at least one image.'));
       return;
     }
     if (form.expire_le && !/^\d{4}-\d{2}-\d{2}$/.test(form.expire_le)) {
-      showAlert('Date invalide', "La date d'expiration doit être au format AAAA-MM-JJ.");
+      showAlert(
+        tr('Date invalide', 'Invalid date'),
+        tr("La date d'expiration doit être au format AAAA-MM-JJ.", 'The expiry date must be in YYYY-MM-DD format.')
+      );
       return;
     }
 
@@ -219,11 +321,14 @@ export default function AddProperty() {
         const nbImages = res.data.data?.images?.length ?? 0;
         if (nbImages === 0) {
           showAlert(
-            'Annonce créée sans photo',
-            "La propriété a bien été enregistrée, mais aucune photo n'a pu être envoyée. Modifiez l'annonce pour réessayer d'ajouter vos images."
+            tr('Annonce créée sans photo', 'Listing created without photos'),
+            tr(
+              "La propriété a bien été enregistrée, mais aucune photo n'a pu être envoyée. Modifiez l'annonce pour réessayer d'ajouter vos images.",
+              'The property has been saved, but none of the photos could be uploaded. Edit the listing to try adding your images again.'
+            )
           );
         } else {
-          showAlert('Succès', res.data.message || 'Propriété créée avec succès');
+          showAlert(tr('Succès', 'Success'), res.data.message || tr('Propriété créée avec succès', 'Property created successfully'));
         }
         router.replace('/djamabizz/dashboard');
         return;
@@ -235,313 +340,370 @@ export default function AddProperty() {
         const details = Object.values(res.data.errors as Record<string, string[]>)
           .flat()
           .join('\n');
-        showAlert('Champs invalides', details || 'Merci de vérifier les informations saisies.');
+        showAlert(
+          tr('Champs invalides', 'Invalid fields'),
+          details || tr('Merci de vérifier les informations saisies.', 'Please check the information you entered.')
+        );
         return;
       }
 
-      showAlert('Erreur', res.data?.message || res.data?.error || `Erreur inattendue (code ${res.status}).`);
+      showAlert(
+        tr('Erreur', 'Error'),
+        res.data?.message || res.data?.error || tr(`Erreur inattendue (code ${res.status}).`, `Unexpected error (code ${res.status}).`)
+      );
     } catch (e: any) {
       // Erreur réseau ou 500 non gérée par l'intercepteur : on remonte le
       // message exact du serveur si disponible, plutôt qu'un texte générique.
       const messageServeur = e?.response?.data?.message
         || (e?.response?.data?.errors ? Object.values(e.response.data.errors).flat().join('\n') : null);
-      showAlert('Erreur', messageServeur || 'Erreur de connexion au serveur. Vérifiez votre connexion internet.');
+      showAlert(
+        tr('Erreur', 'Error'),
+        messageServeur || tr(
+          'Erreur de connexion au serveur. Vérifiez votre connexion internet.',
+          'Unable to reach the server. Check your internet connection.'
+        )
+      );
     } finally {
       setLoading(false);
     }
   };
 
-  /** Groupe de choix affiché sous forme de pastilles. */
-  const Choix = ({ options, valeur, onChoisir }: {
-    options: readonly { label: string; value: string }[];
-    valeur: string;
-    onChoisir: (v: string) => void;
-  }) => (
-    <View style={s.row}>
-      {options.map((o) => (
-        <TouchableOpacity
-          key={o.value}
-          style={[s.chip, valeur === o.value && s.chipActive]}
-          onPress={() => onChoisir(o.value)}
-        >
-          <Text style={[s.chipText, valeur === o.value && s.chipTextActive]}>{o.label}</Text>
-        </TouchableOpacity>
-      ))}
-    </View>
-  );
+  const derniereEtape = etape === DERNIERE_ETAPE;
+  const suivant = () => {
+    if (derniereEtape) {
+      handleSubmit();
+      return;
+    }
+    if (verifierEtape(etape)) allerA(etape + 1);
+  };
 
-  /** Petit champ numérique utilisé dans la grille des caractéristiques. */
-  const Nombre = ({ nom, label }: { nom: string; label: string }) => (
-    <View style={{ flex: 1, minWidth: 100 }}>
-      <Text style={s.label}>{label}</Text>
-      <TextInput
+  // Fonction (et non composant) : le champ n'est pas recréé à chaque frappe
+  // et garde donc le focus.
+  const nombre = (nom: keyof typeof form, label: string) => (
+    <FormField label={label} style={{ flex: 1 }}>
+      <FormInput
         {...clavier.champ(nom, { keyboardType: 'numeric' })}
-        style={s.input}
-        value={(form as any)[nom]}
+        value={form[nom]}
         onChangeText={(v: string) => set(nom, v.replace(/[^0-9]/g, ''))}
         placeholder="0"
       />
-    </View>
+    </FormField>
   );
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
-        {...clavier.propsScrollView}
-        style={s.container}
-        contentContainerStyle={{ padding: 20, paddingTop: 50, paddingBottom: 120 }}
+    <View style={{ flex: 1 }} onLayout={onglets.onLayout}>
+      <FormScreen
+        title={tr('Ajouter une propriété', 'Add a property')}
+        variant="espace"
+        leftIcon="close"
+        fallbackHref={'/djamabizz/dashboard' as Href}
+        headerExtra={<FormStepper steps={etapes} current={etape} />}
+        scrollViewProps={clavier.propsScrollView}
+        footer={
+          <>
+            <FormNavigation
+              onPrev={etape > 0 ? () => allerA(etape - 1) : undefined}
+              onNext={suivant}
+              nextLabel={derniereEtape ? tr('Publier', 'Publish') : tr('Suivant', 'Next')}
+              loading={loading}
+            />
+            <View style={{ height: onglets.espaceBas }} />
+          </>
+        }
       >
-        <View style={s.header}>
-          <TouchableOpacity onPress={() => router.back()} style={s.backBtn}>
-            <Ionicons name="arrow-back" size={24} color="#0f172a" />
-          </TouchableOpacity>
-          <Text style={s.title}>Ajouter une propriété</Text>
-        </View>
+        {etape === 0 && (
+          <>
+            <FormSection title={tr('Informations de base', 'Basic information')}>
+              <FormField label={tr('Titre', 'Title')} required error={erreurs.titre}>
+                <FormInput
+                  {...clavier.champ('titre')}
+                  value={form.titre}
+                  onChangeText={(v) => set('titre', v)}
+                  placeholder={tr('Ex: Appartement 3 chambres à Sonfonia', 'E.g. 3-bedroom apartment in Sonfonia')}
+                  error={erreurs.titre}
+                />
+              </FormField>
 
-        {/* ── Informations de base ── */}
-        <Text style={s.section}>Informations de base</Text>
+              <FormField label="Description" required error={erreurs.description}>
+                <FormInput
+                  {...clavier.champ('description', { multiligne: true })}
+                  value={form.description}
+                  onChangeText={(v) => set('description', v)}
+                  placeholder={tr('Décrivez la propriété...', 'Describe the property...')}
+                  error={erreurs.description}
+                />
+              </FormField>
 
-        <Text style={s.label}>Titre *</Text>
-        <TextInput
-          {...clavier.champ('titre')}
-          style={s.input}
-          value={form.titre}
-          onChangeText={(v) => set('titre', v)}
-          placeholder="Ex: Appartement 3 chambres à Sonfonia"
-        />
+              <FormField label="Type">
+                <FormSelect
+                  value={form.type}
+                  options={typeOptions}
+                  onChange={(v) => set('type', v)}
+                  title={tr('Type de bien', 'Property type')}
+                />
+              </FormField>
 
-        <Text style={s.label}>Description *</Text>
-        <TextInput
-          {...clavier.champ('description', { multiligne: true })}
-          style={[s.input, s.textarea]}
-          value={form.description}
-          onChangeText={(v) => set('description', v)}
-          placeholder="Décrivez la propriété..."
-        />
+              <FormField label={tr('Opération', 'Transaction')}>
+                <FormSegmented options={operationOptions} value={form.operation} onChange={(v) => set('operation', v)} />
+              </FormField>
+            </FormSection>
 
-        <Text style={s.label}>Type</Text>
-        <Choix options={TYPE_OPTIONS} valeur={form.type} onChoisir={(v) => set('type', v)} />
+            <FormSection title={tr('Prix', 'Price')} divider={false}>
+              <FormField label={tr('Prix', 'Price')} required error={erreurs.prix}>
+                <FormInput
+                  {...clavier.champ('prix', { keyboardType: 'numeric' })}
+                  value={form.prix}
+                  onChangeText={(v) => set('prix', v.replace(/[^0-9.]/g, ''))}
+                  placeholder="0"
+                  suffix={form.devise}
+                  error={erreurs.prix}
+                />
+              </FormField>
 
-        <Text style={s.label}>Opération</Text>
-        <Choix options={OPERATION_OPTIONS} valeur={form.operation} onChoisir={(v) => set('operation', v)} />
+              <FormField label={tr('Devise', 'Currency')}>
+                <FormSegmented options={DEVISE_OPTIONS} value={form.devise} onChange={(v) => set('devise', v)} />
+              </FormField>
+            </FormSection>
+          </>
+        )}
 
-        <Text style={s.label}>Prix *</Text>
-        <TextInput
-          {...clavier.champ('prix', { keyboardType: 'numeric' })}
-          style={s.input}
-          value={form.prix}
-          onChangeText={(v) => set('prix', v.replace(/[^0-9.]/g, ''))}
-          placeholder="0"
-        />
+        {etape === 1 && (
+          <>
+            <FormSection title={tr('Caractéristiques de la propriété', 'Property features')}>
+              <FormField label={tr('Surface', 'Area')}>
+                <FormInput
+                  {...clavier.champ('surface', { keyboardType: 'numeric' })}
+                  value={form.surface}
+                  onChangeText={(v) => set('surface', v.replace(/[^0-9.]/g, ''))}
+                  placeholder="0"
+                  suffix="m²"
+                />
+              </FormField>
 
-        <Text style={s.label}>Devise</Text>
-        <Choix options={DEVISE_OPTIONS} valeur={form.devise} onChoisir={(v) => set('devise', v)} />
+              <FormRow>
+                {nombre('chambres', tr('Chambres', 'Bedrooms'))}
+                {nombre('salles_de_bain', tr('Salles de bain', 'Bathrooms'))}
+              </FormRow>
+              <FormRow>
+                {nombre('cuisines', tr('Cuisines', 'Kitchens'))}
+                {nombre('salons', tr('Salons', 'Living rooms'))}
+              </FormRow>
+              <FormRow>
+                {nombre('garages', tr('Garages', 'Garages'))}
+                {nombre('etage', tr('Étage', 'Floor'))}
+              </FormRow>
+              <FormRow>
+                {nombre('etages_immeuble', tr('Étages immeuble', 'Building floors'))}
+                {nombre('annee_construction', tr('Année construction', 'Year built'))}
+              </FormRow>
 
-        {/* ── Caractéristiques de la propriété ── */}
-        <Text style={s.section}>Caractéristiques de la propriété</Text>
+              <FormField label={tr('État du bien', 'Condition')}>
+                <FormSelect
+                  value={form.etat}
+                  options={etatOptions}
+                  onChange={(v) => set('etat', v)}
+                  title={tr('État du bien', 'Condition')}
+                />
+              </FormField>
+            </FormSection>
 
-        <Text style={s.label}>Surface (m²)</Text>
-        <TextInput
-          {...clavier.champ('surface', { keyboardType: 'numeric' })}
-          style={s.input}
-          value={form.surface}
-          onChangeText={(v) => set('surface', v.replace(/[^0-9.]/g, ''))}
-          placeholder="0"
-        />
-
-        <View style={s.grille}>
-          <Nombre nom="chambres" label="Chambres" />
-          <Nombre nom="salles_de_bain" label="Salles de bain" />
-        </View>
-        <View style={s.grille}>
-          <Nombre nom="cuisines" label="Cuisines" />
-          <Nombre nom="salons" label="Salons" />
-        </View>
-        <View style={s.grille}>
-          <Nombre nom="garages" label="Garages" />
-          <Nombre nom="etage" label="Étage" />
-        </View>
-        <View style={s.grille}>
-          <Nombre nom="etages_immeuble" label="Étages immeuble" />
-          <Nombre nom="annee_construction" label="Année construction" />
-        </View>
-
-        <Text style={s.label}>État du bien</Text>
-        <Choix options={ETAT_OPTIONS} valeur={form.etat} onChoisir={(v) => set('etat', v)} />
-
-        {/* ── Localisation ── */}
-        <Text style={s.section}>Localisation</Text>
-
-        <Text style={s.label}>Adresse *</Text>
-        <TextInput
-          {...clavier.champ('adresse')}
-          style={s.input}
-          value={form.adresse}
-          onChangeText={(v) => set('adresse', v)}
-          placeholder="Rue, quartier"
-        />
-
-        <View style={s.grille}>
-          <View style={{ flex: 1 }}>
-            <Text style={s.label}>Ville *</Text>
-            <TextInput
-              {...clavier.champ('ville')}
-              style={s.input}
-              value={form.ville}
-              onChangeText={(v) => set('ville', v)}
-              placeholder="Conakry"
-            />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={s.label}>Quartier</Text>
-            <TextInput
-              {...clavier.champ('quartier')}
-              style={s.input}
-              value={form.quartier}
-              onChangeText={(v) => set('quartier', v)}
-              placeholder="Sonfonia"
-            />
-          </View>
-        </View>
-
-        {/* ── Équipements et commodités ── */}
-        <Text style={s.section}>Équipements et commodités</Text>
-        <View style={s.checkboxGrid}>
-          {EQUIPEMENTS.map((item) => (
-            <TouchableOpacity
-              key={item.key}
-              style={s.checkboxItem}
-              onPress={() => basculer(item.key)}
+            <FormSection
+              title={tr('Équipements et commodités', 'Amenities and facilities')}
+              description={tr('Touchez un équipement pour le sélectionner.', 'Tap an amenity to select it.')}
+              divider={false}
             >
-              <View style={[s.checkbox, equipements[item.key] && s.checkboxChecked]}>
-                {equipements[item.key] && <Ionicons name="checkmark" size={16} color="#fff" />}
-              </View>
-              <Ionicons name={item.icon as any} size={18} color="#0f172a" />
-              <Text style={s.checkboxLabel}>{item.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {/* ── Photos ── */}
-        <Text style={s.section}>Photos *</Text>
-        <TouchableOpacity style={s.uploadArea} onPress={pickImages}>
-          <Ionicons name="cloud-upload-outline" size={36} color="#94a3b8" />
-          <Text style={{ color: '#64748b', marginTop: 6 }}>Ajouter des photos</Text>
-        </TouchableOpacity>
-
-        {images.length > 0 && (
-          <View style={s.imageGrid}>
-            {images.map((img, i) => (
-              <View key={i} style={s.imgWrap}>
-                <Image source={{ uri: img.uri }} style={s.imgPreview} />
-                <TouchableOpacity style={s.imgRemove} onPress={() => removeImage(i)}>
-                  <Ionicons name="close" size={14} color="#fff" />
-                </TouchableOpacity>
-              </View>
-            ))}
-          </View>
+              <FormChips
+                options={optionsEquipements}
+                values={EQUIPEMENTS.filter((e) => equipements[e.key]).map((e) => e.key)}
+                onToggle={basculer}
+              />
+            </FormSection>
+          </>
         )}
 
-        {/* ── Vidéo de présentation ── */}
-        <Text style={s.section}>Vidéo de présentation (facultatif)</Text>
-        {video ? (
-          <View style={s.videoPreview}>
-            <View style={s.videoPlaceholder}>
-              <Ionicons name="videocam" size={34} color="#94a3b8" />
-              <Text style={s.videoText}>{video.fileName || 'Vidéo sélectionnée'}</Text>
-            </View>
-            <TouchableOpacity style={s.removeVideoBtn} onPress={() => setVideo(null)}>
-              <Ionicons name="trash-outline" size={20} color="#dc2626" />
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <TouchableOpacity style={s.uploadBtn} onPress={pickVideo}>
-            <Ionicons name="videocam-outline" size={20} color="#065483" />
-            <Text style={s.uploadBtnText}>Ajouter une vidéo</Text>
-          </TouchableOpacity>
+        {etape === ETAPE_LOCALISATION && (
+          <FormSection title={tr('Localisation', 'Location')} divider={false}>
+            <FormField label={tr('Adresse', 'Address')} required error={erreurs.adresse}>
+              <FormInput
+                {...clavier.champ('adresse')}
+                value={form.adresse}
+                onChangeText={(v) => set('adresse', v)}
+                placeholder={tr('Rue, quartier', 'Street, neighbourhood')}
+                leftIcon="location-outline"
+                error={erreurs.adresse}
+              />
+            </FormField>
+
+            <FormRow>
+              <FormField label={tr('Ville', 'City')} required error={erreurs.ville} style={{ flex: 1 }}>
+                <FormInput
+                  {...clavier.champ('ville')}
+                  value={form.ville}
+                  onChangeText={(v) => set('ville', v)}
+                  placeholder="Conakry"
+                  error={erreurs.ville}
+                />
+              </FormField>
+              <FormField label={tr('Quartier', 'Neighbourhood')} style={{ flex: 1 }}>
+                <FormInput
+                  {...clavier.champ('quartier')}
+                  value={form.quartier}
+                  onChangeText={(v) => set('quartier', v)}
+                  placeholder="Sonfonia"
+                />
+              </FormField>
+            </FormRow>
+          </FormSection>
         )}
 
-        {/* ── Paramètres additionnels ── */}
-        <Text style={s.section}>Paramètres additionnels</Text>
+        {etape === ETAPE_PHOTOS && (
+          <>
+            <FormSection title="Photos" description={tr('Au moins une photo (JPG, PNG ou WEBP).', 'At least one photo (JPG, PNG or WEBP).')}>
+              <Pressable
+                style={({ pressed }) => [st.zoneAjout, pressed && { opacity: 0.7 }]}
+                onPress={pickImages}
+                accessibilityRole="button"
+                accessibilityLabel={tr('Ajouter des photos', 'Add photos')}
+              >
+                <Ionicons name="cloud-upload-outline" size={32} color={FORM_COLORS.muted} />
+                <Text style={st.zoneAjoutTexte}>{tr('Ajouter des photos', 'Add photos')}</Text>
+                {images.length > 0 ? (
+                  <Text style={st.zoneAjoutAide}>
+                    {tr(
+                      `${images.length} photo(s) sélectionnée(s)`,
+                      `${images.length} photo${images.length > 1 ? 's' : ''} selected`
+                    )}
+                  </Text>
+                ) : null}
+              </Pressable>
 
-        <Text style={s.label}>Statut</Text>
-        <Choix options={STATUT_OPTIONS} valeur={form.statut} onChoisir={(v) => set('statut', v)} />
+              {images.length > 0 && (
+                <View style={st.grille}>
+                  {images.map((img, i) => (
+                    <View key={`${img.uri}-${i}`} style={st.vignette}>
+                      <Image source={{ uri: img.uri }} style={st.vignetteImage} />
+                      <Pressable
+                        style={st.vignetteRetirer}
+                        onPress={() => removeImage(i)}
+                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel={tr('Retirer la photo', 'Remove photo')}
+                      >
+                        <Ionicons name="close" size={14} color="#fff" />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </FormSection>
 
-        <Text style={s.label}>Date d&apos;expiration</Text>
-        <TextInput
-          {...clavier.champ('expire_le')}
-          style={s.input}
-          value={form.expire_le}
-          onChangeText={(v) => set('expire_le', v)}
-          placeholder="AAAA-MM-JJ"
-        />
+            <FormSection title={tr('Vidéo de présentation (facultatif)', 'Presentation video (optional)')} divider={false}>
+              {video ? (
+                <View style={st.video}>
+                  <Ionicons name="videocam" size={26} color={FORM_COLORS.muted} />
+                  <Text style={st.videoTexte} numberOfLines={1}>{video.fileName || tr('Vidéo sélectionnée', 'Selected video')}</Text>
+                  <Pressable
+                    onPress={() => setVideo(null)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={tr('Retirer la vidéo', 'Remove video')}
+                  >
+                    <Ionicons name="trash-outline" size={20} color={FORM_COLORS.danger} />
+                  </Pressable>
+                </View>
+              ) : (
+                <FormButton
+                  title={tr('Ajouter une vidéo', 'Add a video')}
+                  variant="secondary"
+                  icon="videocam-outline"
+                  onPress={pickVideo}
+                />
+              )}
+            </FormSection>
+          </>
+        )}
 
-        <TouchableOpacity style={s.submitBtn} onPress={handleSubmit} disabled={loading}>
-          {loading ? <ActivityIndicator color="#fff" /> : (
-            <><Ionicons name="checkmark-circle-outline" size={20} color="#fff" /><Text style={s.submitText}>Publier la propriété</Text></>
-          )}
-        </TouchableOpacity>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        {derniereEtape && (
+          <>
+            <FormSection title={tr('Paramètres additionnels', 'Additional settings')}>
+              <FormField label={tr('Statut', 'Status')}>
+                <FormSelect
+                  value={form.statut}
+                  options={statutOptions}
+                  onChange={(v) => set('statut', v)}
+                  title={tr('Statut', 'Status')}
+                />
+              </FormField>
+
+              <FormField label={tr("Date d'expiration", 'Expiry date')} hint={tr('Facultatif', 'Optional')}>
+                <FormDateInput
+                  value={form.expire_le || null}
+                  onChange={(iso) => set('expire_le', iso || '')}
+                  placeholder={tr('JJ/MM/AAAA', 'DD/MM/YYYY')}
+                />
+              </FormField>
+            </FormSection>
+
+            <FormAlert
+              type="info"
+              title={tr('Récapitulatif', 'Summary')}
+              message={[
+                form.titre,
+                `${libelle(typeOptions, form.type)} · ${libelle(operationOptions, form.operation)}`,
+                `${formatPrix(form.prix, locale)} ${form.devise}`,
+                [form.adresse, form.quartier, form.ville].filter(Boolean).join(', '),
+                tr(
+                  `${images.length} photo(s)${video ? ' · 1 vidéo' : ''}`,
+                  `${images.length} photo${images.length > 1 ? 's' : ''}${video ? ' · 1 video' : ''}`
+                ),
+                form.expire_le ? tr(`Expire le ${formatDateCourte(form.expire_le)}`, `Expires on ${formatDateCourte(form.expire_le)}`) : '',
+              ].filter(Boolean).join('\n')}
+            />
+          </>
+        )}
+
+        {clavier.espaceClavier}
+      </FormScreen>
+    </View>
   );
 }
 
-const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f0f4f8' },
-  header: {
+const st = StyleSheet.create({
+  zoneAjout: {
+    borderWidth: 1.5,
+    borderColor: FORM_COLORS.border,
+    borderStyle: 'dashed',
+    borderRadius: FORM_RADIUS.card,
+    paddingVertical: 24,
+    alignItems: 'center',
+    backgroundColor: FORM_COLORS.inputBg,
+  },
+  zoneAjoutTexte: { color: FORM_COLORS.text, marginTop: 6, fontSize: 14, fontWeight: '500' },
+  zoneAjoutAide: { color: FORM_COLORS.muted, marginTop: 4, fontSize: 12 },
+  grille: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 },
+  vignette: { width: 80, height: 80 },
+  vignetteImage: { width: 80, height: 80, borderRadius: FORM_RADIUS.input, backgroundColor: FORM_COLORS.chip },
+  vignetteRetirer: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    backgroundColor: FORM_COLORS.danger,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  video: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 20,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: FORM_COLORS.border,
+    borderRadius: FORM_RADIUS.input,
+    backgroundColor: FORM_COLORS.inputBg,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
   },
-  backBtn: {
-    padding: 8,
-    marginRight: 8,
-  },
-  title: { fontSize: 22, fontWeight: '800', color: '#0f172a', marginBottom: 20 },
-  section: {
-    fontSize: 16, fontWeight: '800', color: '#065483',
-    marginTop: 26, marginBottom: 4,
-    borderBottomWidth: 2, borderBottomColor: '#e2e8f0', paddingBottom: 6,
-  },
-  label: { fontSize: 13, fontWeight: '700', color: '#334155', marginBottom: 6, marginTop: 12 },
-  input: { backgroundColor: '#fff', borderRadius: 12, borderWidth: 1.5, borderColor: '#e2e8f0', paddingHorizontal: 14, paddingVertical: 12, fontSize: 15 },
-  textarea: { height: 100, textAlignVertical: 'top' },
-  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  grille: { flexDirection: 'row', gap: 12 },
-  chip: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20, backgroundColor: '#fff', borderWidth: 1, borderColor: '#e2e8f0', marginRight: 8, marginBottom: 8 },
-  chipActive: { backgroundColor: '#065483', borderColor: '#065483' },
-  chipText: { color: '#334155', fontSize: 13 },
-  chipTextActive: { color: '#fff' },
-  checkboxGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 10 },
-  checkboxItem: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#e2e8f0',
-    paddingHorizontal: 10, paddingVertical: 10, marginBottom: 4,
-  },
-  checkbox: {
-    width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: '#cbd5e1',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  checkboxChecked: { backgroundColor: '#065483', borderColor: '#065483' },
-  checkboxLabel: { fontSize: 13, color: '#334155', fontWeight: '600' },
-  uploadArea: { borderWidth: 2, borderColor: '#e2e8f0', borderStyle: 'dashed', borderRadius: 16, padding: 24, alignItems: 'center', backgroundColor: '#fff', marginTop: 12 },
-  uploadBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
-    backgroundColor: '#fff', borderRadius: 12, borderWidth: 1.5, borderColor: '#065483',
-    paddingVertical: 14, marginTop: 12,
-  },
-  uploadBtnText: { color: '#065483', fontWeight: '700' },
-  videoPreview: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 12, borderWidth: 1, borderColor: '#e2e8f0', padding: 12, marginTop: 12 },
-  videoPlaceholder: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  videoText: { color: '#475569', fontSize: 13, flexShrink: 1 },
-  removeVideoBtn: { padding: 8 },
-  imageGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  imgWrap: { width: 80, height: 80, position: 'relative' },
-  imgPreview: { width: 80, height: 80, borderRadius: 12 },
-  imgRemove: { position: 'absolute', top: -6, right: -6, backgroundColor: '#ef4444', width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  submitBtn: { backgroundColor: '#065483', borderRadius: 14, paddingVertical: 16, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8, marginTop: 28 },
-  submitText: { color: '#fff', fontWeight: '800', fontSize: 16 },
+  videoTexte: { flex: 1, color: FORM_COLORS.text, fontSize: 14 },
 });

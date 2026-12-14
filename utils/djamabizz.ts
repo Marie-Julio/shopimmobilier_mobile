@@ -19,9 +19,13 @@
 
 export const ROLE_DJAMABIZZ = 'djamabizz';
 
-/** Libellé neutre affiché à la place d'un agent djamabizz. */
+/** Libellé neutre affiché à la place d'un agent djamabizz (nom de marque, non traduit). */
 export const LIBELLE_AGENT_MASQUE = 'Shop Immobilier';
-export const SOUS_LIBELLE_AGENT_MASQUE = 'Annonce gérée par l’agence';
+/** Sous-libellé bilingue : `SOUS_LIBELLE_AGENT_MASQUE[langue]` (voir `useLangue()`). */
+export const SOUS_LIBELLE_AGENT_MASQUE = {
+  fr: 'Annonce gérée par l’agence',
+  en: 'Listing managed by the agency',
+} as const;
 
 /** Forme minimale attendue d'un agent, quelle que soit la route appelée. */
 export type AgentPartiel = {

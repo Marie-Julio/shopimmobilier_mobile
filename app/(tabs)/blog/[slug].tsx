@@ -1,3 +1,5 @@
+import { useFormulaireClavier } from '@/hooks/useFormulaireClavier';
+import { useLangue } from '@/i18n';
 import { getResource, postResource } from '@/services/api';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -50,11 +52,18 @@ interface Comment {
   reponses?: Comment[];
 }
 
-const CAT_LABELS: Record<string, string> = {
-  investissement: '📈 Investissement', marche: '🏙 Marché', conseils: '💡 Conseils',
-  renovation: '🔨 Rénovation', legal: '⚖️ Légal', finance: '💰 Finance',
-  construction: '🏗 Construction', gestion: '📋 Gestion', commercial: '🏢 Commercial',
-  ecologie: '🌿 Écologie', location: '🔑 Location',
+const CAT_LABELS: Record<string, { fr: string; en: string }> = {
+  investissement: { fr: '📈 Investissement', en: '📈 Investment' },
+  marche: { fr: '🏙 Marché', en: '🏙 Market' },
+  conseils: { fr: '💡 Conseils', en: '💡 Advice' },
+  renovation: { fr: '🔨 Rénovation', en: '🔨 Renovation' },
+  legal: { fr: '⚖️ Légal', en: '⚖️ Legal' },
+  finance: { fr: '💰 Finance', en: '💰 Finance' },
+  construction: { fr: '🏗 Construction', en: '🏗 Construction' },
+  gestion: { fr: '📋 Gestion', en: '📋 Management' },
+  commercial: { fr: '🏢 Commercial', en: '🏢 Commercial' },
+  ecologie: { fr: '🌿 Écologie', en: '🌿 Ecology' },
+  location: { fr: '🔑 Location', en: '🔑 Rental' },
 };
 
 const SOCIAL = [
@@ -64,18 +73,20 @@ const SOCIAL = [
   { icon: 'logo-whatsapp', color: '#25D366', url: (s: string) => `https://wa.me/?text=https://shopimmo.com/blog/${s}` },
 ];
 
-const formatDate = (d: string) =>
-  new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(d));
+type Tr = (fr: string, en: string) => string;
 
-const timeAgo = (d: string) => {
+const formatDate = (d: string, locale: string) =>
+  new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(d));
+
+const timeAgo = (d: string, tr: Tr, locale: string) => {
   const diff = Date.now() - new Date(d).getTime();
   const m = Math.floor(diff / 60000);
   const h = Math.floor(diff / 3600000);
   const day = Math.floor(diff / 86400000);
-  if (m < 60) return `Il y a ${m} min`;
-  if (h < 24) return `Il y a ${h}h`;
-  if (day < 7) return `Il y a ${day}j`;
-  return formatDate(d);
+  if (m < 60) return tr(`Il y a ${m} min`, `${m} min ago`);
+  if (h < 24) return tr(`Il y a ${h}h`, `${h}h ago`);
+  if (day < 7) return tr(`Il y a ${day}j`, `${day}d ago`);
+  return formatDate(d, locale);
 };
 
 const SH = ({ title, count }: { title: string; count?: number }) => (
@@ -88,6 +99,7 @@ const SH = ({ title, count }: { title: string; count?: number }) => (
 );
 
 export default function BlogDetailScreen() {
+  const { tr, locale } = useLangue();
   const { width } = useWindowDimensions();
   const { slug } = useLocalSearchParams<{ slug: string }>();
 
@@ -102,6 +114,10 @@ export default function BlogDetailScreen() {
   const [replyTo, setReplyTo] = useState<Comment | null>(null);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [likedIds, setLikedIds] = useState<Set<number>>(new Set());
+
+  // Formulaire en bas de page : dès qu'un champ est touché, tout le
+  // formulaire remonte en haut de l'écran, au-dessus du clavier.
+  const clavier = useFormulaireClavier(['nom', 'email', 'contenu']);
 
   useEffect(() => { if (slug) load(); }, [slug]);
 
@@ -131,7 +147,7 @@ export default function BlogDetailScreen() {
 
   const submitComment = async () => {
     if (!form.contenu.trim() || !form.nom.trim()) {
-      Alert.alert('Champs requis', 'Nom et commentaire sont obligatoires.');
+      Alert.alert(tr('Champs requis', 'Required fields'), tr('Nom et commentaire sont obligatoires.', 'Name and comment are required.'));
       return;
     }
     try {
@@ -140,12 +156,12 @@ export default function BlogDetailScreen() {
         ...form, id_blog: blog?.id_blog, id_parent: replyTo?.id_commentaire || null,
       });
       if (r?.data?.message) {
-        Alert.alert('Envoyé ✓', 'Votre commentaire sera publié après validation.');
+        Alert.alert(tr('Envoyé ✓', 'Sent ✓'), tr('Votre commentaire sera publié après validation.', 'Your comment will be published once approved.'));
         setForm({ nom: '', email: '', contenu: '' });
         setReplyTo(null);
         setTimeout(() => { if (blog) fetchComments(blog.id_blog); }, 2000);
       }
-    } catch { Alert.alert('Erreur', "Impossible d'envoyer le commentaire"); }
+    } catch { Alert.alert(tr('Erreur', 'Error'), tr("Impossible d'envoyer le commentaire", 'Unable to send the comment')); }
     finally { setSending(false); }
   };
 
@@ -186,7 +202,7 @@ export default function BlogDetailScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={s.commentName}>{c.nom}</Text>
-            <Text style={s.commentTime}>{timeAgo(c.created_at)}</Text>
+            <Text style={s.commentTime}>{timeAgo(c.created_at, tr, locale)}</Text>
           </View>
         </View>
         <Text style={s.commentText}>{c.contenu}</Text>
@@ -203,7 +219,7 @@ export default function BlogDetailScreen() {
             onPress={() => { setReplyTo(c); setForm(p => ({ ...p, contenu: `@${c.nom} ` })); }}
           >
             <Ionicons name="chatbubble-outline" size={16} color="#94a3b8" />
-            <Text style={s.commentActionText}>Répondre</Text>
+            <Text style={s.commentActionText}>{tr('Répondre', 'Reply')}</Text>
           </TouchableOpacity>
         </View>
         {c.reponses && c.reponses.length > 0 && (
@@ -211,7 +227,10 @@ export default function BlogDetailScreen() {
             <TouchableOpacity style={s.toggleReplies} onPress={() => toggleExpanded(c.id_commentaire)}>
               <Ionicons name={expanded.has(c.id_commentaire) ? 'chevron-up' : 'chevron-down'} size={14} color="#065483" />
               <Text style={s.toggleRepliesText}>
-                {expanded.has(c.id_commentaire) ? 'Masquer' : 'Voir'} {c.reponses.length} réponse{c.reponses.length > 1 ? 's' : ''}
+                {tr(
+                  `${expanded.has(c.id_commentaire) ? 'Masquer' : 'Voir'} ${c.reponses.length} réponse${c.reponses.length > 1 ? 's' : ''}`,
+                  `${expanded.has(c.id_commentaire) ? 'Hide' : 'View'} ${c.reponses.length} repl${c.reponses.length > 1 ? 'ies' : 'y'}`,
+                )}
               </Text>
             </TouchableOpacity>
             {expanded.has(c.id_commentaire) && c.reponses.map(r => <CommentNode key={r.id_commentaire} c={r} level={level + 1} />)}
@@ -224,29 +243,29 @@ export default function BlogDetailScreen() {
   if (loading) return (
     <View style={s.loader}>
       <ActivityIndicator size="large" color="#065483" />
-      <Text style={s.loaderText}>Chargement de l'article…</Text>
+      <Text style={s.loaderText}>{tr('Chargement de l’article…', 'Loading article…')}</Text>
     </View>
   );
 
   if (!blog) return (
     <View style={s.loader}>
       <View style={s.emptyIcon}><Ionicons name="newspaper-outline" size={48} color="#cbd5e1" /></View>
-      <Text style={s.loaderText}>Article introuvable</Text>
-      <TouchableOpacity style={s.backBtn} onPress={() => router.back()}><Text style={s.backBtnText}>Retour</Text></TouchableOpacity>
+      <Text style={s.loaderText}>{tr('Article introuvable', 'Article not found')}</Text>
+      <TouchableOpacity style={s.backBtn} onPress={() => router.back()}><Text style={s.backBtnText}>{tr('Retour', 'Back')}</Text></TouchableOpacity>
     </View>
   );
 
   return (
-    <ScrollView style={s.container} showsVerticalScrollIndicator={false}>
+    <ScrollView {...clavier.propsScrollView} style={s.container} showsVerticalScrollIndicator={false}>
 
       {/* ── Hero ── */}
       <View style={s.hero}>
         <Image source={imgSrc} style={StyleSheet.absoluteFillObject as any} resizeMode="cover" />
         <LinearGradient colors={['rgba(6,84,131,0.3)', 'rgba(5,10,20,0.92)']} style={s.heroGradient}>
-          <TouchableOpacity style={s.heroBack} onPress={() => router.back()}>
+          <TouchableOpacity style={s.heroBack} onPress={() => router.back()} accessibilityLabel={tr('Retour', 'Back')}>
             <Ionicons name="arrow-back" size={22} color="#fff" />
           </TouchableOpacity>
-          <TouchableOpacity style={s.heroShare} onPress={() => Share.share({ message: `${blog.titre}\nhttps://shopimmo.com/blog/${slug}` })}>
+          <TouchableOpacity style={s.heroShare} onPress={() => Share.share({ message: `${blog.titre}\nhttps://shopimmo.com/blog/${slug}` })} accessibilityLabel={tr('Partager', 'Share')}>
             <Ionicons name="share-social-outline" size={22} color="#fff" />
           </TouchableOpacity>
           <View style={s.heroContent}>
@@ -254,11 +273,11 @@ export default function BlogDetailScreen() {
             <View style={s.heroMeta}>
               <View style={s.heroMetaItem}>
                 <Ionicons name="time-outline" size={13} color="rgba(255,255,255,0.7)" />
-                <Text style={s.heroMetaText}>{blog.temps_lecture} min de lecture</Text>
+                <Text style={s.heroMetaText}>{tr(`${blog.temps_lecture} min de lecture`, `${blog.temps_lecture} min read`)}</Text>
               </View>
               <View style={s.heroMetaItem}>
                 <Ionicons name="eye-outline" size={13} color="rgba(255,255,255,0.7)" />
-                <Text style={s.heroMetaText}>{blog.vue || 0} vues</Text>
+                <Text style={s.heroMetaText}>{tr(`${blog.vue || 0} vues`, `${blog.vue || 0} view${(blog.vue || 0) === 1 ? '' : 's'}`)}</Text>
               </View>
             </View>
           </View>
@@ -272,11 +291,11 @@ export default function BlogDetailScreen() {
           <Text style={s.authorName}>
             {blog.auteur?.utilisateur?.prenom} {blog.auteur?.utilisateur?.nom}
           </Text>
-          <Text style={s.authorRole}>{blog.auteur?.titre || 'Expert Immobilier'}</Text>
+          <Text style={s.authorRole}>{blog.auteur?.titre || tr('Expert Immobilier', 'Real Estate Expert')}</Text>
         </View>
         <View style={s.datePill}>
           <Ionicons name="calendar-outline" size={13} color="#065483" />
-          <Text style={s.dateText}>{formatDate(blog.date_publication)}</Text>
+          <Text style={s.dateText}>{formatDate(blog.date_publication, locale)}</Text>
         </View>
       </View>
 
@@ -303,7 +322,7 @@ export default function BlogDetailScreen() {
         />
         {blog.tags && blog.tags.length > 0 && (
           <View style={s.tagsSection}>
-            <Text style={s.tagsLabel}>Mots-clés</Text>
+            <Text style={s.tagsLabel}>{tr('Mots-clés', 'Keywords')}</Text>
             <View style={s.tagsRow}>
               {blog.tags.map((t, i) => (
                 <View key={i} style={s.tag}><Text style={s.tagText}>#{t}</Text></View>
@@ -312,14 +331,14 @@ export default function BlogDetailScreen() {
           </View>
         )}
         <View style={s.shareSection}>
-          <Text style={s.shareLabel}>Partager cet article</Text>
+          <Text style={s.shareLabel}>{tr('Partager cet article', 'Share this article')}</Text>
           <View style={s.shareRow}>
             {SOCIAL.map((soc, i) => (
               <TouchableOpacity key={i} style={[s.shareBtn, { backgroundColor: soc.color }]} onPress={() => Linking.openURL(soc.url(slug))} activeOpacity={0.85}>
                 <Ionicons name={soc.icon as any} size={20} color="#fff" />
               </TouchableOpacity>
             ))}
-            <TouchableOpacity style={[s.shareBtn, { backgroundColor: '#475569' }]} onPress={() => Share.share({ message: `${blog.titre}\nhttps://shopimmobilier.com/blog/${slug}` })} activeOpacity={0.85}>
+            <TouchableOpacity style={[s.shareBtn, { backgroundColor: '#065483' }]} onPress={() => Share.share({ message: `${blog.titre}\nhttps://shopimmobilier.com/blog/${slug}` })} activeOpacity={0.85} accessibilityLabel={tr('Partager', 'Share')}>
               <Ionicons name="share-social" size={20} color="#fff" />
             </TouchableOpacity>
           </View>
@@ -329,7 +348,7 @@ export default function BlogDetailScreen() {
       {/* ── Similar ── */}
       {similar.length > 0 && (
         <View style={s.similarSection}>
-          <SH title="Articles similaires" />
+          <SH title={tr('Articles similaires', 'Related articles')} />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14 }}>
             {similar.map(item => (
               <TouchableOpacity key={item.id_blog} style={s.similarCard} onPress={() => router.replace(`/blog/${item.slug}` as any)} activeOpacity={0.88}>
@@ -340,7 +359,7 @@ export default function BlogDetailScreen() {
                 <LinearGradient colors={['transparent', 'rgba(0,0,0,0.65)']} style={s.similarGradient} />
                 <View style={s.similarContent}>
                   <Text style={s.similarTitle} numberOfLines={2}>{item.titre}</Text>
-                  <Text style={s.similarDate}>{formatDate(item.date_publication)}</Text>
+                  <Text style={s.similarDate}>{formatDate(item.date_publication, locale)}</Text>
                 </View>
               </TouchableOpacity>
             ))}
@@ -350,46 +369,46 @@ export default function BlogDetailScreen() {
 
       {/* ── Comments ── */}
       <View style={s.commentsSection}>
-        <SH title="Commentaires" count={totalComments} />
+        <SH title={tr('Commentaires', 'Comments')} count={totalComments} />
         {loadingComments ? (
           <View style={s.commentsLoader}><ActivityIndicator size="small" color="#065483" /></View>
         ) : comments.length === 0 ? (
           <View style={s.noComments}>
             <View style={s.noCommentsIcon}><Ionicons name="chatbubbles-outline" size={36} color="#cbd5e1" /></View>
-            <Text style={s.noCommentsTitle}>Aucun commentaire</Text>
-            <Text style={s.noCommentsText}>Soyez le premier à partager votre avis !</Text>
+            <Text style={s.noCommentsTitle}>{tr('Aucun commentaire', 'No comments yet')}</Text>
+            <Text style={s.noCommentsText}>{tr('Soyez le premier à partager votre avis !', 'Be the first to share your thoughts!')}</Text>
           </View>
         ) : (
           comments.map(c => <CommentNode key={c.id_commentaire} c={c} />)
         )}
 
         {/* Form */}
-        <View style={s.formBox}>
-          <Text style={s.formTitle}>{replyTo ? `↩ Répondre à ${replyTo.nom}` : '✍️ Laisser un commentaire'}</Text>
+        <View {...clavier.bloc('commentaire')} style={s.formBox}>
+          <Text style={s.formTitle}>{replyTo ? tr(`↩ Répondre à ${replyTo.nom}`, `↩ Reply to ${replyTo.nom}`) : tr('✍️ Laisser un commentaire', '✍️ Leave a comment')}</Text>
           {replyTo && (
             <TouchableOpacity style={s.cancelReply} onPress={() => { setReplyTo(null); setForm(p => ({ ...p, contenu: '' })); }}>
               <Ionicons name="close-circle" size={18} color="#ef4444" />
-              <Text style={s.cancelReplyText}>Annuler la réponse</Text>
+              <Text style={s.cancelReplyText}>{tr('Annuler la réponse', 'Cancel reply')}</Text>
             </TouchableOpacity>
           )}
           {[
-            { key: 'nom', placeholder: 'Votre nom *', icon: 'person-outline', keyboard: 'default' },
-            { key: 'email', placeholder: 'Votre email', icon: 'mail-outline', keyboard: 'email-address' },
+            { key: 'nom', placeholder: tr('Votre nom *', 'Your name *'), icon: 'person-outline', keyboard: 'default' },
+            { key: 'email', placeholder: tr('Votre email', 'Your email'), icon: 'mail-outline', keyboard: 'email-address' },
           ].map(f => (
             <View key={f.key} style={s.inputWrap}>
               <Ionicons name={f.icon as any} size={17} color="#94a3b8" />
-              <TextInput style={s.input} placeholder={f.placeholder} placeholderTextColor="#94a3b8" keyboardType={f.keyboard as any} value={(form as any)[f.key]} onChangeText={v => setForm(p => ({ ...p, [f.key]: v }))} />
+              <TextInput {...clavier.champ(f.key as 'nom' | 'email', { keyboardType: f.keyboard as any })} style={s.input} placeholder={f.placeholder} placeholderTextColor="#94a3b8" value={(form as any)[f.key]} onChangeText={v => setForm(p => ({ ...p, [f.key]: v }))} />
             </View>
           ))}
           <View style={[s.inputWrap, s.textAreaWrap]}>
             <Ionicons name="document-text-outline" size={17} color="#94a3b8" style={{ marginTop: 2 }} />
-            <TextInput style={[s.input, s.textArea]} placeholder="Votre commentaire *" placeholderTextColor="#94a3b8" multiline numberOfLines={4} textAlignVertical="top" value={form.contenu} onChangeText={v => setForm(p => ({ ...p, contenu: v }))} />
+            <TextInput {...clavier.champ('contenu', { multiligne: true })} style={[s.input, s.textArea]} placeholder={tr('Votre commentaire *', 'Your comment *')} placeholderTextColor="#94a3b8" numberOfLines={4} textAlignVertical="top" value={form.contenu} onChangeText={v => setForm(p => ({ ...p, contenu: v }))} />
           </View>
           <TouchableOpacity style={s.submitBtn} onPress={submitComment} disabled={sending} activeOpacity={0.85}>
             {sending ? <ActivityIndicator color="#fff" /> : (
               <>
                 <Ionicons name="send" size={17} color="#fff" />
-                <Text style={s.submitBtnText}>{replyTo ? 'Envoyer la réponse' : 'Publier le commentaire'}</Text>
+                <Text style={s.submitBtnText}>{replyTo ? tr('Envoyer la réponse', 'Send reply') : tr('Publier le commentaire', 'Post comment')}</Text>
               </>
             )}
           </TouchableOpacity>
@@ -397,6 +416,7 @@ export default function BlogDetailScreen() {
       </View>
 
       <View style={{ height: 100 }} />
+      {clavier.espaceClavier}
     </ScrollView>
   );
 }

@@ -1,3 +1,4 @@
+import { useLangue } from '@/i18n';
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import {
@@ -26,6 +27,8 @@ const PropertyCard: React.FC<PropertyCardProps> = ({
   onAgentPress, 
   compact = false 
 }) => {
+  const { tr, locale } = useLangue();
+
   const getPropertyImage = () => {
     if (property.images && property.images.length > 0) {
       const mainImage = property.images.find(img => img.principale);
@@ -42,16 +45,16 @@ const PropertyCard: React.FC<PropertyCardProps> = ({
   const formatPrice = (price?: number, devise: string = 'GNF') => {
     if (!price) return 'N/A';
     if (devise === 'GNF') {
-      return new Intl.NumberFormat('fr-FR').format(price) + ' GNF';
+      return new Intl.NumberFormat(locale).format(price) + ' GNF';
     }
-    return new Intl.NumberFormat('fr-FR').format(price) + ' ' + devise;
+    return new Intl.NumberFormat(locale).format(price) + ' ' + devise;
   };
 
   const getOperationLabel = (operation: string): string => {
     const operationMap: Record<string, string> = {
-      'vente': 'À vendre',
-      'location': 'À louer',
-      'location_saisonniere': 'Location saisonnière',
+      'vente': tr('À vendre', 'For sale'),
+      'location': tr('À louer', 'For rent'),
+      'location_saisonniere': tr('Location saisonnière', 'Holiday rental'),
     };
     return operationMap[operation] || operation;
   };
@@ -61,7 +64,7 @@ const PropertyCard: React.FC<PropertyCardProps> = ({
     
     if (property.featured) {
       badges.push({ 
-        text: 'En Vedette', 
+        text: tr('En Vedette', 'Featured'), 
         color: '#FFD700',
         icon: 'star'
       });
@@ -138,13 +141,13 @@ const PropertyCard: React.FC<PropertyCardProps> = ({
           {property.chambres > 0 && (
             <View style={styles.feature}>
               <Ionicons name="bed-outline" size={16} color="#007AFF" />
-              <Text style={styles.featureText}>{property.chambres} ch</Text>
+              <Text style={styles.featureText}>{tr(`${property.chambres} ch`, `${property.chambres} bd`)}</Text>
             </View>
           )}
           {property.salles_de_bain > 0 && (
             <View style={styles.feature}>
               <Ionicons name="water-outline" size={16} color="#007AFF" />
-              <Text style={styles.featureText}>{property.salles_de_bain} sdb</Text>
+              <Text style={styles.featureText}>{tr(`${property.salles_de_bain} sdb`, `${property.salles_de_bain} ba`)}</Text>
             </View>
           )}
         </View>
@@ -178,7 +181,7 @@ const PropertyCard: React.FC<PropertyCardProps> = ({
         {/* Date de publication */}
         <Text style={styles.date}>
           <Ionicons name="time-outline" size={12} color="#999" /> 
-          Publié le {new Date(property.date_publication).toLocaleDateString('fr-FR')}
+          {tr('Publié le', 'Published on')} {new Date(property.date_publication).toLocaleDateString(locale)}
         </Text>
       </View>
     </TouchableOpacity>
@@ -230,7 +233,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 12,
     right: 12,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(6,84,131,0.92)',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 6,

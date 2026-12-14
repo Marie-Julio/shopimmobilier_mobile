@@ -1,3 +1,4 @@
+import { useLangue } from '@/i18n';
 import { getResource } from '@/services/api';
 import { filtrerAgentsVisibles } from '@/utils/djamabizz';
 import { Ionicons } from '@expo/vector-icons';
@@ -46,9 +47,18 @@ interface Agent {
   verifie: boolean;
 }
 
-const SPECIALTIES = ['all', 'Résidentiel', 'Commercial', 'Terrain', 'Luxe', 'Investissement'];
+// `value` sert au filtrage (comparée aux spécialités saisies en français) ; seuls les libellés sont traduits.
+const SPECIALTIES: { value: string; fr: string; en: string }[] = [
+  { value: 'all', fr: '✦ Tous les agents', en: '✦ All agents' },
+  { value: 'Résidentiel', fr: 'Résidentiel', en: 'Residential' },
+  { value: 'Commercial', fr: 'Commercial', en: 'Commercial' },
+  { value: 'Terrain', fr: 'Terrain', en: 'Land' },
+  { value: 'Luxe', fr: 'Luxe', en: 'Luxury' },
+  { value: 'Investissement', fr: 'Investissement', en: 'Investment' },
+];
 
 export default function AgentsScreen() {
+  const { tr } = useLangue();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [filteredAgents, setFilteredAgents] = useState<Agent[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,6 +91,11 @@ export default function AgentsScreen() {
   };
 
   const onRefresh = () => { setRefreshing(true); fetchAgents(); };
+
+  const libelleSpecialite = (value: string) => {
+    const spec = SPECIALTIES.find(x => x.value === value);
+    return spec ? tr(spec.fr, spec.en) : value;
+  };
 
   const getSpecialtiesArray = (s?: string | string[]): string[] => {
     if (!s) return [];
@@ -165,7 +180,7 @@ export default function AgentsScreen() {
           </View>
 
           <Text style={styles.agentTitle} numberOfLines={1}>
-            {agent.titre || 'Agent Immobilier'}
+            {agent.titre || tr('Agent Immobilier', 'Real Estate Agent')}
           </Text>
 
           {/* Specialties */}
@@ -200,16 +215,17 @@ export default function AgentsScreen() {
               activeOpacity={0.8}
             >
               <Ionicons name="mail-outline" size={15} color="#fff" />
-              <Text style={styles.contactBtnText}>Contacter</Text>
+              <Text style={styles.contactBtnText}>{tr('Contacter', 'Contact')}</Text>
             </TouchableOpacity>
 
             {agent.whatsapp && (
-              <TouchableOpacity style={styles.waBtn} activeOpacity={0.8}>
+              <TouchableOpacity style={styles.waBtn} activeOpacity={0.8} accessibilityLabel="WhatsApp">
                 <Ionicons name="logo-whatsapp" size={17} color="#25D366" />
               </TouchableOpacity>
             )}
 
             <TouchableOpacity style={styles.profileBtn} activeOpacity={0.8}
+              accessibilityLabel={tr('Voir le profil', 'View profile')}
               onPress={() => router.push(`/agent/${agent.id_agent}`)}>
               <Ionicons name="arrow-forward" size={15} color="#065483" />
             </TouchableOpacity>
@@ -228,8 +244,8 @@ export default function AgentsScreen() {
           <View style={styles.sheetHandle} />
 
           <View style={styles.modalHeaderRow}>
-            <Text style={styles.modalTitle}>Filtrer par spécialité</Text>
-            <TouchableOpacity onPress={() => setShowFilters(false)} style={styles.closeBtn}>
+            <Text style={styles.modalTitle}>{tr('Filtrer par spécialité', 'Filter by specialty')}</Text>
+            <TouchableOpacity onPress={() => setShowFilters(false)} style={styles.closeBtn} accessibilityLabel={tr('Fermer', 'Close')}>
               <Ionicons name="close" size={20} color="#64748b" />
             </TouchableOpacity>
           </View>
@@ -237,16 +253,16 @@ export default function AgentsScreen() {
           <ScrollView style={{ paddingHorizontal: 20 }} showsVerticalScrollIndicator={false}>
             <View style={styles.chipsGrid}>
               {SPECIALTIES.map(spec => {
-                const active = selectedSpecialty === spec;
+                const active = selectedSpecialty === spec.value;
                 return (
                   <TouchableOpacity
-                    key={spec}
+                    key={spec.value}
                     style={[styles.chip, active && styles.chipActive]}
-                    onPress={() => { setSelectedSpecialty(spec); setShowFilters(false); }}
+                    onPress={() => { setSelectedSpecialty(spec.value); setShowFilters(false); }}
                     activeOpacity={0.8}
                   >
                     <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                      {spec === 'all' ? '✦ Tous les agents' : spec}
+                      {tr(spec.fr, spec.en)}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -280,13 +296,17 @@ export default function AgentsScreen() {
             onPress={() => router.back()}
             activeOpacity={0.8}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityLabel={tr('Retour', 'Back')}
           >
             <Ionicons name="arrow-back" size={20} color="#fff" />
           </TouchableOpacity>
 
-          <Text style={styles.heroTitle}>Nos Agents</Text>
+          <Text style={styles.heroTitle}>{tr('Nos Agents', 'Our Agents')}</Text>
           <Text style={styles.heroSubtitle}>
-            {filteredAgents.length} expert{filteredAgents.length > 1 ? 's' : ''} disponible{filteredAgents.length > 1 ? 's' : ''}
+            {tr(
+              `${filteredAgents.length} expert${filteredAgents.length > 1 ? 's' : ''} disponible${filteredAgents.length > 1 ? 's' : ''}`,
+              `${filteredAgents.length} expert${filteredAgents.length === 1 ? '' : 's'} available`,
+            )}
           </Text>
 
         </LinearGradient>
@@ -298,13 +318,13 @@ export default function AgentsScreen() {
           <Ionicons name="search-outline" size={18} color="#065483" />
           <TextInput
             style={styles.searchInput}
-            placeholder="Nom, titre, spécialité…"
+            placeholder={tr('Nom, titre, spécialité…', 'Name, title, specialty…')}
             placeholderTextColor="#94a3b8"
             value={searchTerm}
             onChangeText={setSearchTerm}
           />
           {searchTerm.length > 0 && (
-            <TouchableOpacity onPress={() => setSearchTerm('')}>
+            <TouchableOpacity onPress={() => setSearchTerm('')} accessibilityLabel={tr('Effacer la recherche', 'Clear search')}>
               <Ionicons name="close-circle" size={18} color="#cbd5e1" />
             </TouchableOpacity>
           )}
@@ -313,6 +333,7 @@ export default function AgentsScreen() {
           style={[styles.filterBtn, selectedSpecialty !== 'all' && styles.filterBtnActive]}
           onPress={() => setShowFilters(true)}
           activeOpacity={0.8}
+          accessibilityLabel={tr('Filtrer par spécialité', 'Filter by specialty')}
         >
           <Ionicons name="funnel" size={20} color={selectedSpecialty !== 'all' ? '#fff' : '#065483'} />
           {selectedSpecialty !== 'all' && <View style={styles.filterDot} />}
@@ -323,8 +344,8 @@ export default function AgentsScreen() {
       {selectedSpecialty !== 'all' && (
         <View style={styles.activeFilterRow}>
           <View style={styles.activeFilterPill}>
-            <Text style={styles.activeFilterText}>{selectedSpecialty}</Text>
-            <TouchableOpacity onPress={() => setSelectedSpecialty('all')}>
+            <Text style={styles.activeFilterText}>{libelleSpecialite(selectedSpecialty)}</Text>
+            <TouchableOpacity onPress={() => setSelectedSpecialty('all')} accessibilityLabel={tr('Retirer le filtre', 'Remove filter')}>
               <Ionicons name="close-circle" size={16} color="#065483" />
             </TouchableOpacity>
           </View>
@@ -335,7 +356,7 @@ export default function AgentsScreen() {
       {loading ? (
         <View style={styles.loader}>
           <ActivityIndicator size="large" color="#065483" />
-          <Text style={styles.loaderText}>Chargement des agents…</Text>
+          <Text style={styles.loaderText}>{tr('Chargement des agents…', 'Loading agents…')}</Text>
         </View>
       ) : (
         <FlatList
@@ -350,15 +371,18 @@ export default function AgentsScreen() {
               <View style={styles.emptyIconWrapper}>
                 <Ionicons name="people-outline" size={48} color="#cbd5e1" />
               </View>
-              <Text style={styles.emptyTitle}>Aucun agent trouvé</Text>
+              <Text style={styles.emptyTitle}>{tr('Aucun agent trouvé', 'No agents found')}</Text>
               <Text style={styles.emptyText}>
-                Modifiez vos filtres ou votre recherche pour voir plus de résultats.
+                {tr(
+                  'Modifiez vos filtres ou votre recherche pour voir plus de résultats.',
+                  'Change your filters or search to see more results.',
+                )}
               </Text>
               <TouchableOpacity
                 style={styles.emptyReset}
                 onPress={() => { setSearchTerm(''); setSelectedSpecialty('all'); }}
               >
-                <Text style={styles.emptyResetText}>Réinitialiser les filtres</Text>
+                <Text style={styles.emptyResetText}>{tr('Réinitialiser les filtres', 'Reset filters')}</Text>
               </TouchableOpacity>
             </View>
           }

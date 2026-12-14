@@ -1,94 +1,132 @@
+import LangueSelecteur from '@/components/LangueSelecteur';
+import {
+  FORM_COLORS,
+  FormButton,
+  FormField,
+  FormInput,
+  FormLink,
+  FormRow,
+  FormScreen,
+  FormStepper,
+} from '@/components/form';
 import useAuth, { estRoleDjamabizz, roleDepuisToken } from '@/hooks/useAuth';
+import { useEspaceOngletsDjamabizz } from '@/hooks/useDjamabizzGuard';
 import { useFormulaireClavier } from '@/hooks/useFormulaireClavier';
+import { trad, useLangue } from '@/i18n';
 import { postResource } from '@/services/api';
 import { showAlert } from '@/utils/alert';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useIsFocused } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
-  ActivityIndicator,
+  BackHandler,
   Image,
-  ImageBackground, KeyboardAvoidingView, Platform,
+  ImageBackground,
+  Pressable,
   ScrollView,
   StyleSheet,
-  Text, TextInput, TouchableOpacity,
+  Text,
+  TouchableOpacity,
   View,
-  type TextInputProps,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type View_ = 'choice' | 'login' | 'register' | 'code' | 'forgot' | 'forgotCode' | 'forgotNew';
+type VueFormulaire = Exclude<View_, 'choice'>;
+type IconName = keyof typeof Ionicons.glyphMap;
+type Texte = { fr: string; en: string };
 
-// ----------------------------------------------------------------------
-// IMPORTANT : Field est défini EN DEHORS de DjamaBizzAuth.
-// S'il était défini à l'intérieur, il serait recréé à chaque render
-// du parent (à chaque frappe), ce qui force React à démonter/remonter
-// le TextInput et donc à perdre le focus après chaque lettre.
-// ----------------------------------------------------------------------
-type FieldProps = {
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  value: string;
-  onChangeText: (v: string) => void;
-  placeholder?: string;
-  secureTextEntry?: boolean;
-  keyboardType?: 'default' | 'email-address' | 'phone-pad';
-  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
-  toggle?: boolean;
-  onToggle?: () => void;
-  /** Props de confort clavier fournies par useFormulaireClavier. */
-  propsClavier?: Partial<TextInputProps> & { ref?: any };
+const IMAGE_HERO = require('../../../assets/images/djamabizz.jpeg');
+const LOGO = require('../../../assets/images/djb.png');
+
+const ETAPES_INSCRIPTION: Texte[] = [
+  { fr: 'Vos informations', en: 'Your details' },
+  { fr: 'Vérification', en: 'Verification' },
+];
+const ETAPES_OUBLI: Texte[] = [
+  { fr: 'Adresse e-mail', en: 'Email address' },
+  { fr: 'Code reçu', en: 'Code received' },
+  { fr: 'Nouveau mot de passe', en: 'New password' },
+];
+const TITRE_INSCRIPTION: Texte = { fr: 'Inscription', en: 'Sign up' };
+const TITRE_OUBLI: Texte = { fr: 'Mot de passe oublié', en: 'Forgot password' };
+
+// Titre de l'en-tête, vue précédente (bouton ‹ et « retour » Android) et
+// étapes du parcours pour chaque formulaire.
+const ECRANS: Record<VueFormulaire, { titre: Texte; retour: View_; etapes?: Texte[]; etape?: number }> = {
+  login: { titre: { fr: 'Connexion', en: 'Sign in' }, retour: 'choice' },
+  register: { titre: TITRE_INSCRIPTION, retour: 'choice', etapes: ETAPES_INSCRIPTION, etape: 0 },
+  code: { titre: TITRE_INSCRIPTION, retour: 'register', etapes: ETAPES_INSCRIPTION, etape: 1 },
+  forgot: { titre: TITRE_OUBLI, retour: 'login', etapes: ETAPES_OUBLI, etape: 0 },
+  forgotCode: { titre: TITRE_OUBLI, retour: 'forgot', etapes: ETAPES_OUBLI, etape: 1 },
+  forgotNew: { titre: TITRE_OUBLI, retour: 'login', etapes: ETAPES_OUBLI, etape: 2 },
 };
 
-function Field({
-  icon, label, value, onChangeText, placeholder, secureTextEntry, keyboardType, autoCapitalize, toggle, onToggle,
-  propsClavier,
-}: FieldProps) {
+// ----------------------------------------------------------------------
+// IMPORTANT : les petits composants d'affichage sont définis EN DEHORS de
+// DjamaBizzAuth. S'ils étaient définis à l'intérieur, ils seraient recréés
+// à chaque render du parent (à chaque frappe).
+// ----------------------------------------------------------------------
+
+/** Pastille ronde (logo ou icône), titre et texte d'accueil, comme la connexion de l'espace artisan. */
+function Intro({ icone, logo, titre, children }: { icone?: IconName; logo?: boolean; titre: string; children?: ReactNode }) {
   return (
-    <View style={{ marginTop: 14 }}>
-      <Text style={s.label}>{label}</Text>
-      <View style={s.inputWrap}>
-        <View style={s.inputIconWrap}>
-          <Ionicons name={icon} size={17} color="#0a6ba8" />
-        </View>
-        <TextInput
-          {...propsClavier}
-          style={s.input}
-          placeholder={placeholder}
-          placeholderTextColor="#a3adc2"
-          value={value}
-          onChangeText={onChangeText}
-          secureTextEntry={secureTextEntry}
-          keyboardType={keyboardType}
-          autoCapitalize={autoCapitalize}
-        />
-        {toggle && (
-          <TouchableOpacity onPress={onToggle} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Ionicons name={secureTextEntry ? 'eye-off-outline' : 'eye-outline'} size={19} color="#9aa5b8" />
-          </TouchableOpacity>
-        )}
+    <View style={s.intro}>
+      <View style={s.introIcone}>
+        {logo ? (
+          <Image source={LOGO} style={s.introLogo} resizeMode="contain" />
+        ) : icone ? (
+          <Ionicons name={icone} size={30} color={FORM_COLORS.info} />
+        ) : null}
       </View>
+      <Text style={s.introTitre}>{titre}</Text>
+      {children ? <Text style={s.introTexte}>{children}</Text> : null}
     </View>
+  );
+}
+
+/** Lien centré sous le bouton principal ; `separe` trace le trait qui le précède. */
+function Lien({ onPress, disabled, children, separe }: { onPress: () => void; disabled?: boolean; children: ReactNode; separe?: boolean }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={8}
+      accessibilityRole="button"
+      style={({ pressed }) => [s.lien, separe && s.lienSepare, pressed && { opacity: 0.6 }]}
+    >
+      <Text style={s.switchText}>{children}</Text>
+    </Pressable>
   );
 }
 
 // ----------------------------------------------------------------------
 // Aide à la lecture des erreurs réseau / serveur pour donner un message
 // précis à l'utilisateur plutôt qu'un "Erreur" générique.
+// Les textes sont traduits au moment de l'appel (trad), dans la langue choisie.
 // ----------------------------------------------------------------------
 function describeError(e: any, fallbackTitle: string): { title: string; message: string } {
   // Pas de réponse du tout => problème réseau (pas de connexion, mauvaise URL API, serveur injoignable)
   if (!e?.response) {
     if (e?.message?.includes('Network')) {
       return {
-        title: 'Pas de connexion',
-        message: "Impossible de joindre le serveur. Vérifiez votre connexion internet et réessayez.",
+        title: trad('Pas de connexion', 'No connection'),
+        message: trad(
+          "Impossible de joindre le serveur. Vérifiez votre connexion internet et réessayez.",
+          'Unable to reach the server. Check your internet connection and try again.'
+        ),
       };
     }
     return {
-      title: 'Serveur injoignable',
-      message: "Le serveur ne répond pas actuellement. Réessayez dans quelques instants.",
+      title: trad('Serveur injoignable', 'Server unreachable'),
+      message: trad(
+        "Le serveur ne répond pas actuellement. Réessayez dans quelques instants.",
+        'The server is not responding right now. Please try again in a moment.'
+      ),
     };
   }
 
@@ -96,35 +134,58 @@ function describeError(e: any, fallbackTitle: string): { title: string; message:
   const serverMsg = e.response.data?.message;
 
   if (status === 401) {
-    return { title: 'Identifiants incorrects', message: serverMsg || "L'email ou le mot de passe est incorrect." };
+    return {
+      title: trad('Identifiants incorrects', 'Incorrect credentials'),
+      message: serverMsg || trad("L'email ou le mot de passe est incorrect.", 'The email or password is incorrect.'),
+    };
   }
   if (status === 422) {
-    return { title: 'Champs invalides', message: serverMsg || "Certaines informations saisies ne sont pas valides." };
+    return {
+      title: trad('Champs invalides', 'Invalid fields'),
+      message: serverMsg || trad("Certaines informations saisies ne sont pas valides.", 'Some of the information entered is not valid.'),
+    };
   }
   if (status === 404) {
-    return { title: 'Compte introuvable', message: serverMsg || "Aucun compte ne correspond à ces informations." };
+    return {
+      title: trad('Compte introuvable', 'Account not found'),
+      message: serverMsg || trad("Aucun compte ne correspond à ces informations.", 'No account matches these details.'),
+    };
   }
   if (status === 403) {
-    return { title: 'Accès refusé', message: serverMsg || "Ce compte n'est pas autorisé à se connecter." };
+    return {
+      title: trad('Accès refusé', 'Access denied'),
+      message: serverMsg || trad("Ce compte n'est pas autorisé à se connecter.", 'This account is not allowed to sign in.'),
+    };
   }
   if (status === 429) {
-    // Deux sources possibles : nos propres messages (déjà en français) ou la
-    // limite de débit Laravel (« Too Many Attempts. », en anglais).
-    const francais = serverMsg && serverMsg !== 'Too Many Attempts.';
+    // Deux sources possibles : nos propres messages (déjà dans la langue de
+    // l'utilisateur, envoyée dans Accept-Language) ou la limite de débit
+    // Laravel (« Too Many Attempts. », toujours en anglais).
+    const messagePropre = serverMsg && serverMsg !== 'Too Many Attempts.';
     return {
-      title: 'Trop de tentatives',
-      message: francais ? serverMsg : 'Trop de tentatives. Patientez une minute puis réessayez.',
+      title: trad('Trop de tentatives', 'Too many attempts'),
+      message: messagePropre
+        ? serverMsg
+        : trad('Trop de tentatives. Patientez une minute puis réessayez.', 'Too many attempts. Please wait a minute and try again.'),
     };
   }
   if (status >= 500) {
-    return { title: 'Problème serveur', message: "Une erreur est survenue côté serveur. Réessayez plus tard." };
+    return {
+      title: trad('Problème serveur', 'Server problem'),
+      message: trad("Une erreur est survenue côté serveur. Réessayez plus tard.", 'A server error occurred. Please try again later.'),
+    };
   }
-  return { title: fallbackTitle, message: serverMsg || "Une erreur inattendue est survenue." };
+  return { title: fallbackTitle, message: serverMsg || trad("Une erreur inattendue est survenue.", 'An unexpected error occurred.') };
 }
 
 export default function DjamaBizzAuth() {
   const router = useRouter();
   const auth = useAuth();
+  const { tr, langue } = useLangue();
+  const insets = useSafeAreaInsets();
+  // Barre d'état claire sur la photo de l'accueil, uniquement pendant que l'onglet est affiché.
+  const actif = useIsFocused();
+  const onglets = useEspaceOngletsDjamabizz();
   const params = useLocalSearchParams<{ view?: string }>();
   const [view, setView] = useState<View_>(params.view === 'login' ? 'login' : 'choice');
   const [loading, setLoading] = useState(false);
@@ -162,6 +223,7 @@ export default function DjamaBizzAuth() {
     'oubli_code',
     'oubli_password', 'oubli_password_confirmation',
   ]);
+  const { revenirEnHaut } = clavier;
 
   // Reprise de session : on ne renvoie vers le tableau de bord QUE si le token
   // déjà présent appartient à un compte djamabizz. Un token d'un autre rôle
@@ -182,8 +244,11 @@ export default function DjamaBizzAuth() {
       await auth.clearSession();
       if (raison === 'role') {
         showAlert(
-          'Accès réservé',
-          "Le compte enregistré sur cet appareil n'est pas un compte DjamaBizz. Il a été déconnecté."
+          trad('Accès réservé', 'Restricted access'),
+          trad(
+            "Le compte enregistré sur cet appareil n'est pas un compte DjamaBizz. Il a été déconnecté.",
+            'The account saved on this device is not a DjamaBizz account. It has been signed out.'
+          )
         );
         setView('login');
       }
@@ -196,9 +261,30 @@ export default function DjamaBizzAuth() {
     return () => clearTimeout(t);
   }, [resendCooldown]);
 
+  // Chaque formulaire s'ouvre en haut de page.
+  useEffect(() => {
+    revenirEnHaut();
+  }, [view, revenirEnHaut]);
+
+  // Bouton « retour » d'Android : même effet que le bouton ‹ de l'en-tête.
+  useFocusEffect(
+    useCallback(() => {
+      if (view === 'choice') return undefined;
+      const precedente = ECRANS[view].retour;
+      const abonnement = BackHandler.addEventListener('hardwareBackPress', () => {
+        setView(precedente);
+        return true;
+      });
+      return () => abonnement.remove();
+    }, [view])
+  );
+
   const handleLogin = async () => {
     if (!loginData.email || !loginData.password) {
-      showAlert('Champs manquants', 'Merci de renseigner votre email et votre mot de passe.');
+      showAlert(
+        tr('Champs manquants', 'Missing fields'),
+        tr('Merci de renseigner votre email et votre mot de passe.', 'Please enter your email and password.')
+      );
       return;
     }
     setLoading(true);
@@ -217,8 +303,11 @@ export default function DjamaBizzAuth() {
         if (!estRoleDjamabizz(role)) {
           await auth.clearSession();
           showAlert(
-            'Accès réservé aux comptes DjamaBizz',
-            "Ce compte existe bien, mais il n'est pas un compte DjamaBizz. Créez un compte DjamaBizz pour accéder à cet espace."
+            tr('Accès réservé aux comptes DjamaBizz', 'Reserved for DjamaBizz accounts'),
+            tr(
+              "Ce compte existe bien, mais il n'est pas un compte DjamaBizz. Créez un compte DjamaBizz pour accéder à cet espace.",
+              'This account exists, but it is not a DjamaBizz account. Create a DjamaBizz account to access this area.'
+            )
           );
           setLoginData((p) => ({ ...p, password: '' }));
           return;
@@ -228,12 +317,12 @@ export default function DjamaBizzAuth() {
         router.replace('/djamabizz/dashboard');
       } else {
         showAlert(
-          'Connexion refusée',
-          res?.data?.message || "Nous n'avons pas pu vous connecter avec ces identifiants."
+          tr('Connexion refusée', 'Sign-in refused'),
+          res?.data?.message || tr("Nous n'avons pas pu vous connecter avec ces identifiants.", "We couldn't sign you in with these credentials.")
         );
       }
     } catch (e) {
-      const { title, message } = describeError(e, 'Connexion impossible');
+      const { title, message } = describeError(e, tr('Connexion impossible', 'Unable to sign in'));
       showAlert(title, message);
     } finally {
       setLoading(false);
@@ -242,19 +331,31 @@ export default function DjamaBizzAuth() {
 
   const handleRegister = async () => {
     if (!registerData.prenom || !registerData.nom || !registerData.email || !registerData.telephone) {
-      showAlert('Informations incomplètes', 'Merci de remplir tous les champs du formulaire.');
+      showAlert(
+        tr('Informations incomplètes', 'Incomplete details'),
+        tr('Merci de remplir tous les champs du formulaire.', 'Please fill in all the fields of the form.')
+      );
       return;
     }
     if (!registerData.password || !registerData.password_confirmation) {
-      showAlert('Mot de passe requis', 'Merci de renseigner et confirmer votre mot de passe.');
+      showAlert(
+        tr('Mot de passe requis', 'Password required'),
+        tr('Merci de renseigner et confirmer votre mot de passe.', 'Please enter and confirm your password.')
+      );
       return;
     }
     if (registerData.password !== registerData.password_confirmation) {
-      showAlert('Mots de passe différents', 'Les deux mots de passe saisis ne correspondent pas.');
+      showAlert(
+        tr('Mots de passe différents', "Passwords don't match"),
+        tr('Les deux mots de passe saisis ne correspondent pas.', 'The two passwords entered do not match.')
+      );
       return;
     }
     if (registerData.password.length < 6) {
-      showAlert('Mot de passe trop court', 'Choisissez un mot de passe d\'au moins 6 caractères.');
+      showAlert(
+        tr('Mot de passe trop court', 'Password too short'),
+        tr('Choisissez un mot de passe d\'au moins 6 caractères.', 'Choose a password with at least 6 characters.')
+      );
       return;
     }
     setLoading(true);
@@ -269,12 +370,12 @@ export default function DjamaBizzAuth() {
         setView('code');
       } else {
         showAlert(
-          "Inscription refusée",
-          res?.data?.message || "Cette inscription n'a pas pu aboutir. Vérifiez vos informations."
+          tr("Inscription refusée", 'Sign-up refused'),
+          res?.data?.message || tr("Cette inscription n'a pas pu aboutir. Vérifiez vos informations.", 'This sign-up could not be completed. Please check your details.')
         );
       }
     } catch (e) {
-      const { title, message } = describeError(e, 'Inscription impossible');
+      const { title, message } = describeError(e, tr('Inscription impossible', 'Unable to sign up'));
       showAlert(title, message);
     } finally {
       setLoading(false);
@@ -283,7 +384,10 @@ export default function DjamaBizzAuth() {
 
   const handleVerifyCode = async () => {
     if (!code || code.length !== 6) {
-      showAlert('Code incomplet', 'Merci de saisir le code à 6 chiffres reçu par email.');
+      showAlert(
+        tr('Code incomplet', 'Incomplete code'),
+        tr('Merci de saisir le code à 6 chiffres reçu par email.', 'Please enter the 6-digit code you received by email.')
+      );
       return;
     }
     setLoading(true);
@@ -301,12 +405,12 @@ export default function DjamaBizzAuth() {
         router.replace('/djamabizz/dashboard');
       } else {
         showAlert(
-          'Code invalide',
-          res?.data?.message || "Ce code n'est pas valide. Vérifiez ou demandez-en un nouveau."
+          tr('Code invalide', 'Invalid code'),
+          res?.data?.message || tr("Ce code n'est pas valide. Vérifiez ou demandez-en un nouveau.", 'This code is not valid. Check it or request a new one.')
         );
       }
     } catch (e) {
-      const { title, message } = describeError(e, 'Vérification impossible');
+      const { title, message } = describeError(e, tr('Vérification impossible', 'Unable to verify'));
       showAlert(title, message);
     } finally {
       setLoading(false);
@@ -320,12 +424,18 @@ export default function DjamaBizzAuth() {
       const res = await postResource('mobile/register/resend-code', { email: registerData.email });
       if (res?.data?.error === 0) {
         setResendCooldown(60);
-        showAlert('Code renvoyé', 'Un nouveau code vient d\'être envoyé à votre adresse email.');
+        showAlert(
+          tr('Code renvoyé', 'Code resent'),
+          tr('Un nouveau code vient d\'être envoyé à votre adresse email.', 'A new code has just been sent to your email address.')
+        );
       } else {
-        showAlert('Erreur', res?.data?.message || "Impossible de renvoyer un code pour le moment.");
+        showAlert(
+          tr('Erreur', 'Error'),
+          res?.data?.message || tr("Impossible de renvoyer un code pour le moment.", 'Unable to resend a code right now.')
+        );
       }
     } catch (e) {
-      const { title, message } = describeError(e, 'Erreur');
+      const { title, message } = describeError(e, tr('Erreur', 'Error'));
       showAlert(title, message);
     } finally {
       setLoading(false);
@@ -337,7 +447,10 @@ export default function DjamaBizzAuth() {
   /** Étape 1 : demande d'envoi du code (sert aussi au « renvoyer le code »). */
   const handleForgotRequest = async (renvoi = false) => {
     if (!emailValide(forgotEmail)) {
-      showAlert('Email invalide', 'Merci de saisir l\'adresse e-mail de votre compte.');
+      showAlert(
+        tr('Email invalide', 'Invalid email'),
+        tr('Merci de saisir l\'adresse e-mail de votre compte.', "Please enter your account's email address.")
+      );
       return;
     }
     if (renvoi && resendCooldown > 0) return;
@@ -347,16 +460,22 @@ export default function DjamaBizzAuth() {
       if (res?.data?.error === 0) {
         setResendCooldown(60);
         if (renvoi) {
-          showAlert('Code renvoyé', 'Un nouveau code vient d\'être envoyé à votre adresse e-mail.');
+          showAlert(
+            tr('Code renvoyé', 'Code resent'),
+            tr('Un nouveau code vient d\'être envoyé à votre adresse e-mail.', 'A new code has just been sent to your email address.')
+          );
         } else {
           setForgotCode('');
           setView('forgotCode');
         }
       } else {
-        showAlert('Envoi impossible', res?.data?.message || "Impossible d'envoyer le code pour le moment.");
+        showAlert(
+          tr('Envoi impossible', 'Unable to send'),
+          res?.data?.message || tr("Impossible d'envoyer le code pour le moment.", 'Unable to send the code right now.')
+        );
       }
     } catch (e) {
-      const { title, message } = describeError(e, 'Envoi impossible');
+      const { title, message } = describeError(e, tr('Envoi impossible', 'Unable to send'));
       showAlert(title, message);
     } finally {
       setLoading(false);
@@ -366,7 +485,10 @@ export default function DjamaBizzAuth() {
   /** Étape 2 : vérification du code AVANT de demander le nouveau mot de passe. */
   const handleForgotVerify = async () => {
     if (forgotCode.length !== 6) {
-      showAlert('Code incomplet', 'Merci de saisir le code à 6 chiffres reçu par e-mail.');
+      showAlert(
+        tr('Code incomplet', 'Incomplete code'),
+        tr('Merci de saisir le code à 6 chiffres reçu par e-mail.', 'Please enter the 6-digit code you received by email.')
+      );
       return;
     }
     setLoading(true);
@@ -379,10 +501,13 @@ export default function DjamaBizzAuth() {
         setNewPwd({ password: '', password_confirmation: '' });
         setView('forgotNew');
       } else {
-        showAlert('Code invalide', res?.data?.message || 'Ce code est invalide ou a expiré.');
+        showAlert(
+          tr('Code invalide', 'Invalid code'),
+          res?.data?.message || tr('Ce code est invalide ou a expiré.', 'This code is invalid or has expired.')
+        );
       }
     } catch (e) {
-      const { title, message } = describeError(e, 'Vérification impossible');
+      const { title, message } = describeError(e, tr('Vérification impossible', 'Unable to verify'));
       showAlert(title, message);
     } finally {
       setLoading(false);
@@ -392,11 +517,17 @@ export default function DjamaBizzAuth() {
   /** Étape 3 : enregistrement du nouveau mot de passe. */
   const handleForgotReset = async () => {
     if (newPwd.password.length < 6) {
-      showAlert('Mot de passe trop court', 'Choisissez un mot de passe d\'au moins 6 caractères.');
+      showAlert(
+        tr('Mot de passe trop court', 'Password too short'),
+        tr('Choisissez un mot de passe d\'au moins 6 caractères.', 'Choose a password with at least 6 characters.')
+      );
       return;
     }
     if (newPwd.password !== newPwd.password_confirmation) {
-      showAlert('Mots de passe différents', 'Les deux mots de passe saisis ne correspondent pas.');
+      showAlert(
+        tr('Mots de passe différents', "Passwords don't match"),
+        tr('Les deux mots de passe saisis ne correspondent pas.', 'The two passwords entered do not match.')
+      );
       return;
     }
     setLoading(true);
@@ -411,388 +542,423 @@ export default function DjamaBizzAuth() {
         setLoginData({ email: forgotEmail.trim(), password: '' });
         setForgotCode('');
         setNewPwd({ password: '', password_confirmation: '' });
-        showAlert('Mot de passe modifié', 'Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.');
+        showAlert(
+          tr('Mot de passe modifié', 'Password changed'),
+          tr('Vous pouvez maintenant vous connecter avec votre nouveau mot de passe.', 'You can now sign in with your new password.')
+        );
         setView('login');
       } else {
         const details = res?.data?.errors
           ? Object.values(res.data.errors as Record<string, string[]>).flat().join('\n')
           : res?.data?.message;
-        showAlert('Échec', details || 'Impossible de modifier le mot de passe.');
+        showAlert(tr('Échec', 'Failed'), details || tr('Impossible de modifier le mot de passe.', 'Unable to change the password.'));
         // Code expiré entre-temps : on renvoie l'utilisateur à la saisie du code.
         if (res?.data?.code_invalide) setView('forgotCode');
       }
     } catch (e) {
-      const { title, message } = describeError(e, 'Échec');
+      const { title, message } = describeError(e, tr('Échec', 'Failed'));
       showAlert(title, message);
     } finally {
       setLoading(false);
     }
   };
 
-  return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView
-        {...clavier.propsScrollView}
-        contentContainerStyle={{ flexGrow: 1 }}
-        style={s.container}
-      >
-        <ImageBackground source={require('../../../assets/images/djamabizz.jpeg')} style={s.hero} imageStyle={s.heroImg}>
-          <LinearGradient colors={['rgba(6,84,131,0.4)', 'rgba(4,12,26,0.92)']} style={s.heroOverlay}>
+  // ── Accueil : choix entre connexion et inscription ──────────────────────
+  if (view === 'choice') {
+    return (
+      <ScrollView contentContainerStyle={{ flexGrow: 1 }} style={s.container}>
+        {actif && <StatusBar style="light" />}
+        <ImageBackground source={IMAGE_HERO} style={s.hero} imageStyle={s.heroImg}>
+          <LinearGradient colors={['rgba(6,84,131,0.4)', 'rgba(4,58,91,0.92)']} style={s.heroOverlay}>
+            <View style={[s.heroLangue, { top: insets.top + 10 }]}>
+              <LangueSelecteur />
+            </View>
             <Text style={s.heroTitle}>DjamaBizz</Text>
-            <Text style={s.heroSubtitle}>Diffusez vos annonces et développez vos revenus, où que vous soyez.</Text>
+            <Text style={s.heroSubtitle}>
+              {tr(
+                'Diffusez vos annonces et développez vos revenus, où que vous soyez.',
+                'Share your listings and grow your income, wherever you are.'
+              )}
+            </Text>
           </LinearGradient>
         </ImageBackground>
 
         <View style={s.card}>
-          {view === 'choice' && (
-            <View style={{ alignItems: 'center' }}>
-              <View style={[s.iconCircle, { overflow: 'hidden' }]}>
-                <View style={{ width: 120, height: 120, borderRadius: 25, overflow: 'hidden' }}>
-                  <Image
-                    source={require('../../../assets/images/djb.png')}
-                    style={{ width: 120, height: 120, borderRadius: 25 }}
-                    resizeMode="contain"
-                  />
-                </View>
-              </View>
-              <Text style={s.cardTitle}>Bienvenue sur DjamaBizz</Text>
-              <Text style={s.cardSub}>Accédez à votre espace ou créez un compte en quelques secondes.</Text>
-
-              <TouchableOpacity style={s.fullWidthBtnWrap} activeOpacity={0.85} onPress={() => setView('login')}>
-                <LinearGradient colors={['#0a6ba8', '#053f60']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.primaryBtn}>
-                  <Ionicons name="log-in-outline" size={20} color="#fff" />
-                  <Text style={s.primaryBtnText}>J'ai déjà un compte</Text>
-                </LinearGradient>
-              </TouchableOpacity>
-
-              <TouchableOpacity style={s.outlineBtn} activeOpacity={0.85} onPress={() => setView('register')}>
-                <Ionicons name="person-add-outline" size={20} color="#0a6ba8" />
-                <Text style={s.outlineBtnText}>Je m'inscris</Text>
-              </TouchableOpacity>
-
-              <View style={s.secureRow}>
-                <Ionicons name="shield-checkmark-outline" size={14} color="#94a3b8" />
-                <Text style={s.secureText}>Vos données restent confidentielles et protégées</Text>
+          <View style={{ alignItems: 'center' }}>
+            <View style={[s.iconCircle, { overflow: 'hidden' }]}>
+              <View style={{ width: 120, height: 120, borderRadius: 25, overflow: 'hidden' }}>
+                <Image
+                  source={LOGO}
+                  style={{ width: 120, height: 120, borderRadius: 25 }}
+                  resizeMode="contain"
+                />
               </View>
             </View>
-          )}
+            <Text style={s.cardTitle}>{tr('Bienvenue sur DjamaBizz', 'Welcome to DjamaBizz')}</Text>
+            <Text style={s.cardSub}>
+              {tr(
+                'Accédez à votre espace ou créez un compte en quelques secondes.',
+                'Access your space or create an account in seconds.'
+              )}
+            </Text>
 
-          {view === 'login' && (
-            <View>
-              <Text style={s.cardTitle}>Content de vous revoir</Text>
-              <Text style={s.cardSub}>Entrez vos identifiants pour accéder à votre compte.</Text>
+            <TouchableOpacity style={s.fullWidthBtnWrap} activeOpacity={0.85} onPress={() => setView('login')}>
+              <LinearGradient colors={['#0a6ba8', '#053f60']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.primaryBtn}>
+                <Ionicons name="log-in-outline" size={20} color="#fff" />
+                <Text style={s.primaryBtnText}>{tr("J'ai déjà un compte", 'I already have an account')}</Text>
+              </LinearGradient>
+            </TouchableOpacity>
 
-              <Field
-                propsClavier={clavier.champ('connexion_email')}
-                icon="mail-outline"
-                label="Adresse e-mail"
-                placeholder="ex : awa.diallo@gmail.com"
+            <TouchableOpacity style={s.outlineBtn} activeOpacity={0.85} onPress={() => setView('register')}>
+              <Ionicons name="person-add-outline" size={20} color="#0a6ba8" />
+              <Text style={s.outlineBtnText}>{tr("Je m'inscris", 'Sign up')}</Text>
+            </TouchableOpacity>
+
+            <View style={s.secureRow}>
+              <Ionicons name="shield-checkmark-outline" size={14} color="#94a3b8" />
+              <Text style={s.secureText}>
+                {tr('Vos données restent confidentielles et protégées', 'Your data stays private and protected')}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  // ── Formulaires : connexion, inscription, code, mot de passe oublié ─────
+  // En-tête photo « hero » (comme la connexion de l'espace artisan) et bouton
+  // principal placé juste sous les champs, et non fixé en bas de l'écran.
+  const ecran = ECRANS[view];
+  const texte = (t: Texte) => t[langue];
+  const action: { titre: string; icone: IconName; onPress: () => void } = {
+    login: { titre: tr('Me connecter', 'Sign in'), icone: 'log-in-outline' as IconName, onPress: handleLogin },
+    register: { titre: tr('Valider mon inscription', 'Create my account'), icone: 'person-add-outline' as IconName, onPress: handleRegister },
+    code: { titre: tr('Valider le code', 'Confirm code'), icone: 'checkmark-circle-outline' as IconName, onPress: handleVerifyCode },
+    forgot: { titre: tr('Recevoir le code', 'Send me the code'), icone: 'send-outline' as IconName, onPress: () => handleForgotRequest(false) },
+    forgotCode: { titre: tr('Vérifier le code', 'Verify code'), icone: 'checkmark-circle-outline' as IconName, onPress: handleForgotVerify },
+    forgotNew: { titre: tr('Enregistrer', 'Save'), icone: 'save-outline' as IconName, onPress: handleForgotReset },
+  }[view];
+
+  const oeil = (visible: boolean): IconName => (visible ? 'eye-outline' : 'eye-off-outline');
+
+  const boutonPrincipal = (
+    <FormButton
+      title={action.titre}
+      icon={action.icone}
+      onPress={action.onPress}
+      loading={loading}
+      style={s.bouton}
+      testID={`djamabizz-${view}-valider`}
+    />
+  );
+
+  // « Renvoyer le code » (inscription et mot de passe oublié), avec compte à rebours.
+  const texteRenvoi =
+    resendCooldown > 0 ? (
+      <>{tr(`Renvoyer le code dans ${resendCooldown}s`, `Resend the code in ${resendCooldown}s`)}</>
+    ) : (
+      <>
+        {tr("Vous n'avez rien reçu ? ", "Didn't receive anything? ")}
+        <Text style={s.switchLink}>{tr('Renvoyer le code', 'Resend the code')}</Text>
+      </>
+    );
+
+  const placeholderEmail = tr('ex : awa.diallo@gmail.com', 'e.g. awa.diallo@gmail.com');
+
+  return (
+    <View style={{ flex: 1 }} onLayout={onglets.onLayout}>
+      <FormScreen
+        title={texte(ecran.titre)}
+        subtitle="DjamaBizz"
+        headerVariant="hero"
+        heroImage={IMAGE_HERO}
+        variant="espace"
+        leftIcon="back"
+        onLeftPress={() => setView(ecran.retour)}
+        headerExtra={
+          ecran.etapes ? <FormStepper steps={ecran.etapes.map(texte)} current={ecran.etape ?? 0} /> : undefined
+        }
+        scrollViewProps={clavier.propsScrollView}
+      >
+        <View style={s.langue}>
+          <LangueSelecteur variante="sombre" />
+        </View>
+
+        {view === 'login' && (
+          <View>
+            <Intro logo titre={tr('Content de vous revoir', 'Welcome back')}>
+              {tr('Entrez vos identifiants pour accéder à votre compte.', 'Enter your credentials to access your account.')}
+            </Intro>
+
+            <FormField label={tr('Adresse e-mail', 'Email address')}>
+              <FormInput
+                {...clavier.champ('connexion_email')}
+                leftIcon="mail-outline"
+                placeholder={placeholderEmail}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 value={loginData.email}
                 onChangeText={(v) => setLoginData((p) => ({ ...p, email: v }))}
               />
-              <Field
-                propsClavier={clavier.champ('connexion_password')}
-                icon="lock-closed-outline"
-                label="Mot de passe"
-                placeholder="Saisissez votre mot de passe"
+            </FormField>
+            <FormField label={tr('Mot de passe', 'Password')}>
+              <FormInput
+                {...clavier.champ('connexion_password')}
+                leftIcon="lock-closed-outline"
+                placeholder={tr('Saisissez votre mot de passe', 'Enter your password')}
                 secureTextEntry={!showPwd}
-                toggle
-                onToggle={() => setShowPwd((v) => !v)}
+                rightIcon={oeil(showPwd)}
+                onRightIconPress={() => setShowPwd((v) => !v)}
                 value={loginData.password}
                 onChangeText={(v) => setLoginData((p) => ({ ...p, password: v }))}
               />
+            </FormField>
 
-              <TouchableOpacity
-                style={{ alignSelf: 'flex-end', marginTop: 10 }}
+            <View style={s.oubli}>
+              <FormLink
+                label={tr('Mot de passe oublié ?', 'Forgot password?')}
+                icon="key-outline"
+                color={FORM_COLORS.info}
                 onPress={() => { setForgotEmail(loginData.email); setView('forgot'); }}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Text style={s.switchLink}>Mot de passe oublié ?</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity activeOpacity={0.85} onPress={handleLogin} disabled={loading} style={{ marginTop: 6 }}>
-                <LinearGradient colors={['#0a6ba8', '#053f60']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.primaryBtn}>
-                  {loading ? <ActivityIndicator color="#fff" /> : (
-                    <><Ionicons name="log-in-outline" size={20} color="#fff" /><Text style={s.primaryBtnText}>Me connecter</Text></>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
-
-              <TouchableOpacity onPress={() => setView('register')}>
-                <Text style={s.switchText}>Pas encore de compte ? <Text style={s.switchLink}>S'inscrire</Text></Text>
-              </TouchableOpacity>
+              />
             </View>
-          )}
 
-          {view === 'register' && (
-            <View>
-              <Text style={s.cardTitle}>Créer votre compte agent</Text>
-              <Text style={s.cardSub}>Quelques informations suffisent pour démarrer.</Text>
+            {boutonPrincipal}
 
-              <Field
-                propsClavier={clavier.champ('inscription_prenom')}
-                icon="person-outline"
-                label="Prénom"
-                placeholder="ex : Awa"
-                value={registerData.prenom}
-                onChangeText={(v) => setRegisterData((p) => ({ ...p, prenom: v }))}
-              />
-              <Field
-                propsClavier={clavier.champ('inscription_nom')}
-                icon="person-outline"
-                label="Nom"
-                placeholder="ex : Diallo"
-                value={registerData.nom}
-                onChangeText={(v) => setRegisterData((p) => ({ ...p, nom: v }))}
-              />
-              <Field
-                propsClavier={clavier.champ('inscription_email')}
-                icon="mail-outline"
-                label="Adresse e-mail"
-                placeholder="ex : awa.diallo@gmail.com"
+            <Lien separe onPress={() => setView('register')}>
+              {tr('Pas encore de compte ? ', "Don't have an account yet? ")}
+              <Text style={s.switchLink}>{tr("S'inscrire", 'Sign up')}</Text>
+            </Lien>
+          </View>
+        )}
+
+        {view === 'register' && (
+          <View>
+            <Intro logo titre={tr('Créer votre compte agent', 'Create your agent account')}>
+              {tr('Quelques informations suffisent pour démarrer.', 'A few details are all it takes to get started.')}
+            </Intro>
+
+            <FormRow>
+              <FormField label={tr('Prénom', 'First name')} style={{ flex: 1 }}>
+                <FormInput
+                  {...clavier.champ('inscription_prenom')}
+                  placeholder={tr('ex : Awa', 'e.g. Awa')}
+                  value={registerData.prenom}
+                  onChangeText={(v) => setRegisterData((p) => ({ ...p, prenom: v }))}
+                />
+              </FormField>
+              <FormField label={tr('Nom', 'Last name')} style={{ flex: 1 }}>
+                <FormInput
+                  {...clavier.champ('inscription_nom')}
+                  placeholder={tr('ex : Diallo', 'e.g. Diallo')}
+                  value={registerData.nom}
+                  onChangeText={(v) => setRegisterData((p) => ({ ...p, nom: v }))}
+                />
+              </FormField>
+            </FormRow>
+            <FormField label={tr('Adresse e-mail', 'Email address')}>
+              <FormInput
+                {...clavier.champ('inscription_email')}
+                leftIcon="mail-outline"
+                placeholder={placeholderEmail}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 value={registerData.email}
                 onChangeText={(v) => setRegisterData((p) => ({ ...p, email: v }))}
               />
-              <Field
-                propsClavier={clavier.champ('inscription_telephone')}
-                icon="call-outline"
-                label="Numéro de téléphone"
-                placeholder="ex : 97 00 00 00"
+            </FormField>
+            <FormField label={tr('Numéro de téléphone', 'Phone number')}>
+              <FormInput
+                {...clavier.champ('inscription_telephone')}
+                leftIcon="call-outline"
+                placeholder={tr('ex : 97 00 00 00', 'e.g. 97 00 00 00')}
                 keyboardType="phone-pad"
                 value={registerData.telephone}
                 onChangeText={(v) => setRegisterData((p) => ({ ...p, telephone: v }))}
               />
-              <Field
-                propsClavier={clavier.champ('inscription_password')}
-                icon="lock-closed-outline"
-                label="Mot de passe"
-                placeholder="6 caractères minimum"
+            </FormField>
+            <FormField label={tr('Mot de passe', 'Password')} hint={tr('6 caractères minimum.', 'At least 6 characters.')}>
+              <FormInput
+                {...clavier.champ('inscription_password')}
+                leftIcon="lock-closed-outline"
+                placeholder={tr('6 caractères minimum', 'At least 6 characters')}
                 secureTextEntry={!showPwd}
-                toggle
-                onToggle={() => setShowPwd((v) => !v)}
+                rightIcon={oeil(showPwd)}
+                onRightIconPress={() => setShowPwd((v) => !v)}
                 value={registerData.password}
                 onChangeText={(v) => setRegisterData((p) => ({ ...p, password: v }))}
               />
-              <Field
-                propsClavier={clavier.champ('inscription_password_confirmation')}
-                icon="lock-closed-outline"
-                label="Confirmez le mot de passe"
-                placeholder="Ressaisissez le mot de passe"
+            </FormField>
+            <FormField label={tr('Confirmez le mot de passe', 'Confirm password')}>
+              <FormInput
+                {...clavier.champ('inscription_password_confirmation')}
+                leftIcon="lock-closed-outline"
+                placeholder={tr('Ressaisissez le mot de passe', 'Re-enter the password')}
                 secureTextEntry={!showPwd2}
-                toggle
-                onToggle={() => setShowPwd2((v) => !v)}
+                rightIcon={oeil(showPwd2)}
+                onRightIconPress={() => setShowPwd2((v) => !v)}
                 value={registerData.password_confirmation}
                 onChangeText={(v) => setRegisterData((p) => ({ ...p, password_confirmation: v }))}
               />
+            </FormField>
 
-              <TouchableOpacity activeOpacity={0.85} onPress={handleRegister} disabled={loading} style={{ marginTop: 6 }}>
-                <LinearGradient colors={['#0a6ba8', '#053f60']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.primaryBtn}>
-                  {loading ? <ActivityIndicator color="#fff" /> : (
-                    <><Ionicons name="person-add-outline" size={20} color="#fff" /><Text style={s.primaryBtnText}>Valider mon inscription</Text></>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
+            {boutonPrincipal}
 
-              <TouchableOpacity onPress={() => setView('login')}>
-                <Text style={s.switchText}>Déjà un compte ? <Text style={s.switchLink}>Me connecter</Text></Text>
-              </TouchableOpacity>
-            </View>
-          )}
+            <Lien separe onPress={() => setView('login')}>
+              {tr('Déjà un compte ? ', 'Already have an account? ')}
+              <Text style={s.switchLink}>{tr('Me connecter', 'Sign in')}</Text>
+            </Lien>
+          </View>
+        )}
 
-          {view === 'code' && (
-            <View>
-              <View style={{ alignItems: 'center' }}>
-                <View style={s.successCircle}>
-                  <Ionicons name="mail-open-outline" size={44} color="#16a34a" />
-                </View>
-                <Text style={s.cardTitle}>Vérifiez votre email</Text>
-                <Text style={s.cardSub}>
-                  Un code à 6 chiffres a été envoyé à{'\n'}
-                  <Text style={{ fontWeight: '700', color: '#0f172a' }}>{registerData.email}</Text>{'\n'}
-                  Entrez-le ci-dessous pour créer votre compte.
-                </Text>
-              </View>
+        {view === 'code' && (
+          <View>
+            <Intro icone="mail-open-outline" titre={tr('Vérifiez votre email', 'Check your email')}>
+              {tr('Un code à 6 chiffres a été envoyé à', 'A 6-digit code has been sent to')}{'\n'}
+              <Text style={s.gras}>{registerData.email}</Text>{'\n'}
+              {tr('Entrez-le ci-dessous pour créer votre compte.', 'Enter it below to create your account.')}
+            </Intro>
 
-              <Field
-                propsClavier={clavier.champ('code_inscription')}
-                icon="keypad-outline"
-                label="Code de vérification"
+            <FormField label={tr('Code de vérification', 'Verification code')}>
+              <FormInput
+                {...clavier.champ('code_inscription')}
+                leftIcon="keypad-outline"
                 placeholder="123456"
                 keyboardType="default"
                 value={code}
                 onChangeText={(v) => setCode(v.replace(/[^0-9]/g, '').slice(0, 6))}
+                style={s.champCode}
               />
+            </FormField>
 
-              <TouchableOpacity activeOpacity={0.85} onPress={handleVerifyCode} disabled={loading} style={{ marginTop: 6 }}>
-                <LinearGradient colors={['#0a6ba8', '#053f60']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.primaryBtn}>
-                  {loading ? <ActivityIndicator color="#fff" /> : (
-                    <><Ionicons name="checkmark-circle-outline" size={20} color="#fff" /><Text style={s.primaryBtnText}>Valider le code</Text></>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
+            {boutonPrincipal}
 
-              <TouchableOpacity onPress={handleResendCode} disabled={resendCooldown > 0 || loading}>
-                <Text style={s.switchText}>
-                  {resendCooldown > 0 ? (
-                    <>Renvoyer le code dans {resendCooldown}s</>
-                  ) : (
-                    <>Vous n&apos;avez rien reçu ? <Text style={s.switchLink}>Renvoyer le code</Text></>
-                  )}
-                </Text>
-              </TouchableOpacity>
+            <Lien onPress={handleResendCode} disabled={resendCooldown > 0 || loading}>
+              {texteRenvoi}
+            </Lien>
 
-              <TouchableOpacity onPress={() => setView('register')}>
-                <Text style={s.switchText}><Text style={s.switchLink}>Modifier mes informations</Text></Text>
-              </TouchableOpacity>
-            </View>
-          )}
+            <Lien separe onPress={() => setView('register')}>
+              <Text style={s.switchLink}>{tr('Modifier mes informations', 'Edit my details')}</Text>
+            </Lien>
+          </View>
+        )}
 
-          {view === 'forgot' && (
-            <View>
-              <View style={{ alignItems: 'center' }}>
-                <View style={s.successCircle}>
-                  <Ionicons name="key-outline" size={44} color="#16a34a" />
-                </View>
-                <Text style={s.cardTitle}>Mot de passe oublié</Text>
-                <Text style={s.cardSub}>
-                  Saisissez l&apos;adresse e-mail de votre compte. Nous vous enverrons un code à 6 chiffres.
-                </Text>
-              </View>
+        {view === 'forgot' && (
+          <View>
+            <Intro icone="key-outline" titre={tr('Mot de passe oublié', 'Forgot password')}>
+              {tr(
+                "Saisissez l'adresse e-mail de votre compte. Nous vous enverrons un code à 6 chiffres.",
+                "Enter your account's email address. We'll send you a 6-digit code."
+              )}
+            </Intro>
 
-              <Field
-                propsClavier={clavier.champ('oubli_email')}
-                icon="mail-outline"
-                label="Adresse e-mail"
-                placeholder="ex : awa.diallo@gmail.com"
+            <FormField label={tr('Adresse e-mail', 'Email address')}>
+              <FormInput
+                {...clavier.champ('oubli_email')}
+                leftIcon="mail-outline"
+                placeholder={placeholderEmail}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 value={forgotEmail}
                 onChangeText={setForgotEmail}
               />
+            </FormField>
 
-              <TouchableOpacity activeOpacity={0.85} onPress={() => handleForgotRequest(false)} disabled={loading} style={{ marginTop: 6 }}>
-                <LinearGradient colors={['#0a6ba8', '#053f60']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.primaryBtn}>
-                  {loading ? <ActivityIndicator color="#fff" /> : (
-                    <><Ionicons name="send-outline" size={20} color="#fff" /><Text style={s.primaryBtnText}>Recevoir le code</Text></>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
+            {boutonPrincipal}
 
-              <TouchableOpacity onPress={() => setView('login')}>
-                <Text style={s.switchText}><Text style={s.switchLink}>Retour à la connexion</Text></Text>
-              </TouchableOpacity>
-            </View>
-          )}
+            <Lien separe onPress={() => setView('login')}>
+              <Text style={s.switchLink}>{tr('Retour à la connexion', 'Back to sign in')}</Text>
+            </Lien>
+          </View>
+        )}
 
-          {view === 'forgotCode' && (
-            <View>
-              <View style={{ alignItems: 'center' }}>
-                <View style={s.successCircle}>
-                  <Ionicons name="mail-open-outline" size={44} color="#16a34a" />
-                </View>
-                <Text style={s.cardTitle}>Saisissez le code</Text>
-                <Text style={s.cardSub}>
-                  Si un compte existe pour{'\n'}
-                  <Text style={{ fontWeight: '700', color: '#0f172a' }}>{forgotEmail}</Text>{'\n'}
-                  vous venez de recevoir un code valable 15 minutes.
-                </Text>
-              </View>
+        {view === 'forgotCode' && (
+          <View>
+            <Intro icone="mail-open-outline" titre={tr('Saisissez le code', 'Enter the code')}>
+              {tr('Si un compte existe pour', 'If an account exists for')}{'\n'}
+              <Text style={s.gras}>{forgotEmail}</Text>{'\n'}
+              {tr('vous venez de recevoir un code valable 15 minutes.', 'you have just received a code valid for 15 minutes.')}
+            </Intro>
 
-              <Field
-                propsClavier={clavier.champ('oubli_code')}
-                icon="keypad-outline"
-                label="Code reçu par e-mail"
+            <FormField label={tr('Code reçu par e-mail', 'Code received by email')}>
+              <FormInput
+                {...clavier.champ('oubli_code')}
+                leftIcon="keypad-outline"
                 placeholder="123456"
                 keyboardType="phone-pad"
                 value={forgotCode}
                 onChangeText={(v) => setForgotCode(v.replace(/[^0-9]/g, '').slice(0, 6))}
+                style={s.champCode}
               />
+            </FormField>
 
-              <TouchableOpacity activeOpacity={0.85} onPress={handleForgotVerify} disabled={loading} style={{ marginTop: 6 }}>
-                <LinearGradient colors={['#0a6ba8', '#053f60']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.primaryBtn}>
-                  {loading ? <ActivityIndicator color="#fff" /> : (
-                    <><Ionicons name="checkmark-circle-outline" size={20} color="#fff" /><Text style={s.primaryBtnText}>Vérifier le code</Text></>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
+            {boutonPrincipal}
 
-              <TouchableOpacity onPress={() => handleForgotRequest(true)} disabled={resendCooldown > 0 || loading}>
-                <Text style={s.switchText}>
-                  {resendCooldown > 0 ? (
-                    <>Renvoyer le code dans {resendCooldown}s</>
-                  ) : (
-                    <>Vous n&apos;avez rien reçu ? <Text style={s.switchLink}>Renvoyer le code</Text></>
-                  )}
-                </Text>
-              </TouchableOpacity>
+            <Lien onPress={() => handleForgotRequest(true)} disabled={resendCooldown > 0 || loading}>
+              {texteRenvoi}
+            </Lien>
 
-              <TouchableOpacity onPress={() => setView('forgot')}>
-                <Text style={s.switchText}><Text style={s.switchLink}>Changer d&apos;adresse e-mail</Text></Text>
-              </TouchableOpacity>
-            </View>
-          )}
+            <Lien separe onPress={() => setView('forgot')}>
+              <Text style={s.switchLink}>{tr("Changer d'adresse e-mail", 'Change email address')}</Text>
+            </Lien>
+          </View>
+        )}
 
-          {view === 'forgotNew' && (
-            <View>
-              <Text style={s.cardTitle}>Nouveau mot de passe</Text>
-              <Text style={s.cardSub}>Choisissez un mot de passe d&apos;au moins 6 caractères.</Text>
+        {view === 'forgotNew' && (
+          <View>
+            <Intro icone="lock-closed-outline" titre={tr('Nouveau mot de passe', 'New password')}>
+              {tr("Choisissez un mot de passe d'au moins 6 caractères.", 'Choose a password with at least 6 characters.')}
+            </Intro>
 
-              <Field
-                propsClavier={clavier.champ('oubli_password')}
-                icon="lock-closed-outline"
-                label="Nouveau mot de passe"
-                placeholder="6 caractères minimum"
+            <FormField label={tr('Nouveau mot de passe', 'New password')}>
+              <FormInput
+                {...clavier.champ('oubli_password')}
+                leftIcon="lock-closed-outline"
+                placeholder={tr('6 caractères minimum', 'At least 6 characters')}
                 secureTextEntry={!showPwd}
-                toggle
-                onToggle={() => setShowPwd((v) => !v)}
+                rightIcon={oeil(showPwd)}
+                onRightIconPress={() => setShowPwd((v) => !v)}
                 value={newPwd.password}
                 onChangeText={(v) => setNewPwd((p) => ({ ...p, password: v }))}
               />
-              <Field
-                propsClavier={clavier.champ('oubli_password_confirmation')}
-                icon="lock-closed-outline"
-                label="Confirmez le mot de passe"
-                placeholder="Ressaisissez le mot de passe"
+            </FormField>
+            <FormField label={tr('Confirmez le mot de passe', 'Confirm password')}>
+              <FormInput
+                {...clavier.champ('oubli_password_confirmation')}
+                leftIcon="lock-closed-outline"
+                placeholder={tr('Ressaisissez le mot de passe', 'Re-enter the password')}
                 secureTextEntry={!showPwd2}
-                toggle
-                onToggle={() => setShowPwd2((v) => !v)}
+                rightIcon={oeil(showPwd2)}
+                onRightIconPress={() => setShowPwd2((v) => !v)}
                 value={newPwd.password_confirmation}
                 onChangeText={(v) => setNewPwd((p) => ({ ...p, password_confirmation: v }))}
               />
+            </FormField>
 
-              <TouchableOpacity activeOpacity={0.85} onPress={handleForgotReset} disabled={loading} style={{ marginTop: 6 }}>
-                <LinearGradient colors={['#0a6ba8', '#053f60']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.primaryBtn}>
-                  {loading ? <ActivityIndicator color="#fff" /> : (
-                    <><Ionicons name="save-outline" size={20} color="#fff" /><Text style={s.primaryBtnText}>Enregistrer</Text></>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
+            {boutonPrincipal}
 
-              <TouchableOpacity onPress={() => setView('login')}>
-                <Text style={s.switchText}><Text style={s.switchLink}>Annuler</Text></Text>
-              </TouchableOpacity>
-            </View>
-          )}
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+            <Lien separe onPress={() => setView('login')}>
+              <Text style={s.switchLink}>{tr('Annuler', 'Cancel')}</Text>
+            </Lien>
+          </View>
+        )}
+
+        {/* Le contenu reste au-dessus de la barre d'onglets flottante. */}
+        <View style={{ height: onglets.espaceContenu }} />
+        {clavier.espaceClavier}
+      </FormScreen>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#eef3f8' },
+  // Accueil (choix connexion / inscription)
+  container: { flex: 1, backgroundColor: FORM_COLORS.espace },
   hero: { width: '100%', height: 260 },
   heroImg: { borderBottomLeftRadius: 36, borderBottomRightRadius: 36 },
   heroOverlay: { flex: 1, padding: 26, justifyContent: 'flex-end', borderBottomLeftRadius: 36, borderBottomRightRadius: 36 },
-  logoBadge: {
-    width: 52, height: 52, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.16)',
-    alignItems: 'center', justifyContent: 'center', marginBottom: 12,
-    borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)',
-  },
+  heroLangue: { position: 'absolute', right: 22 },
   heroTitle: { fontSize: 36, fontWeight: '900', color: '#fff', marginTop: -10, letterSpacing: 0.4 },
   heroSubtitle: { fontSize: 14.5, color: 'rgba(255,255,255,0.88)', marginTop: 10, marginBottom: 40, lineHeight: 21, maxWidth: '90%' },
   card: {
@@ -804,22 +970,8 @@ const s = StyleSheet.create({
     width: 132, height: 132,
     alignItems: 'center', justifyContent: 'center', marginBottom: 16,
   },
-  successCircle: {
-    width: 90, height: 90, borderRadius: 45, backgroundColor: '#ecfdf5',
-    alignItems: 'center', justifyContent: 'center', marginBottom: 16,
-  },
   cardTitle: { fontSize: 22, fontWeight: '800', color: '#0f172a', marginBottom: 6, textAlign: 'center' },
   cardSub: { fontSize: 13.5, color: '#64748b', marginBottom: 18, textAlign: 'center', lineHeight: 20 },
-  label: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 7, textTransform: 'uppercase', letterSpacing: 0.4 },
-  inputWrap: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: '#f8fafc',
-    borderRadius: 16, borderWidth: 1.5, borderColor: '#e2e8f0', paddingHorizontal: 14,
-  },
-  inputIconWrap: {
-    width: 26, height: 26, borderRadius: 8, backgroundColor: '#e6f0fa',
-    alignItems: 'center', justifyContent: 'center', marginRight: 10,
-  },
-  input: { flex: 1, paddingVertical: 13, fontSize: 15, color: '#0f172a' },
   primaryBtn: {
     borderRadius: 18, paddingVertical: 16, flexDirection: 'row', justifyContent: 'center',
     alignItems: 'center', gap: 8,
@@ -833,10 +985,31 @@ const s = StyleSheet.create({
     marginTop: 12, width: '100%', backgroundColor: '#f8fbfe',
   },
   outlineBtnText: { color: '#0a6ba8', fontWeight: '800', fontSize: 15.5 },
-  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 14, alignSelf: 'flex-start' },
-  backText: { color: '#0a6ba8', fontWeight: '600' },
-  switchText: { textAlign: 'center', marginTop: 18, color: '#64748b', fontSize: 13.5 },
-  switchLink: { color: '#0a6ba8', fontWeight: '700' },
   secureRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 20, paddingTop: 14, borderTopWidth: 1, borderTopColor: '#f1f5f9' },
   secureText: { fontSize: 12, color: '#94a3b8' },
+
+  // Formulaires (même présentation que la connexion de l'espace artisan)
+  // Sélecteur « FR | EN » en haut à droite du contenu, à côté de la pastille centrée.
+  langue: { alignSelf: 'flex-end', marginBottom: -34, zIndex: 2 },
+  intro: { alignItems: 'center', marginBottom: 24 },
+  introIcone: {
+    width: 72, height: 72, borderRadius: 36, backgroundColor: '#fff',
+    alignItems: 'center', justifyContent: 'center', alignSelf: 'center', marginTop: 4,
+    shadowColor: FORM_COLORS.primary, shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
+  },
+  introLogo: { width: 52, height: 32 },
+  introTitre: { fontSize: 22, fontWeight: '700', color: FORM_COLORS.text, textAlign: 'center', marginTop: 14 },
+  introTexte: { fontSize: 14, color: FORM_COLORS.muted, textAlign: 'center', lineHeight: 20, marginTop: 6 },
+  gras: { fontWeight: '700', color: FORM_COLORS.text },
+  champCode: { letterSpacing: 6, fontSize: 18, fontWeight: '600' },
+  oubli: { alignItems: 'flex-end', marginTop: -6, marginBottom: 10 },
+  bouton: { alignSelf: 'stretch' },
+  lien: { alignSelf: 'center', marginTop: 16 },
+  lienSepare: {
+    alignSelf: 'stretch', alignItems: 'center', marginTop: 24, paddingTop: 20,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#cfdbe6',
+  },
+  switchText: { textAlign: 'center', color: FORM_COLORS.muted, fontSize: 14 },
+  switchLink: { color: FORM_COLORS.info, fontWeight: '700', fontSize: 14 },
 });

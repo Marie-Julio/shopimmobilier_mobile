@@ -1,3 +1,4 @@
+import { useLangue } from '@/i18n';
 import { getResource } from '@/services/api';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -34,20 +35,21 @@ interface BlogPost {
 }
 
 const CATEGORIES = ['all', 'investissement', 'marche', 'conseils', 'renovation', 'legal', 'finance'];
-const CAT_LABELS: Record<string, string> = {
-  all: '✦ Tous',
-  investissement: '📈 Investissement',
-  marche: '🏙 Marché',
-  conseils: '💡 Conseils',
-  renovation: '🔨 Rénovation',
-  legal: '⚖️ Légal',
-  finance: '💰 Finance',
+const CAT_LABELS: Record<string, { fr: string; en: string }> = {
+  all: { fr: '✦ Tous', en: '✦ All' },
+  investissement: { fr: '📈 Investissement', en: '📈 Investment' },
+  marche: { fr: '🏙 Marché', en: '🏙 Market' },
+  conseils: { fr: '💡 Conseils', en: '💡 Advice' },
+  renovation: { fr: '🔨 Rénovation', en: '🔨 Renovation' },
+  legal: { fr: '⚖️ Légal', en: '⚖️ Legal' },
+  finance: { fr: '💰 Finance', en: '💰 Finance' },
 };
 
-const formatDate = (d: string) =>
-  new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(d));
+const formatDate = (d: string, locale: string) =>
+  new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(d));
 
 export default function BlogScreen() {
+  const { tr, locale } = useLangue();
   const [blogs, setBlogs] = useState<BlogPost[]>([]);
   const [filtered, setFiltered] = useState<BlogPost[]>([]);
   const [loading, setLoading] = useState(true);
@@ -99,7 +101,7 @@ export default function BlogScreen() {
         <View style={styles.featMeta}>
           <View style={styles.metaItem}>
             <Ionicons name="calendar-outline" size={12} color="rgba(255,255,255,0.7)" />
-            <Text style={styles.featMetaText}>{formatDate(blog.date_publication)}</Text>
+            <Text style={styles.featMetaText}>{formatDate(blog.date_publication, locale)}</Text>
           </View>
           <View style={styles.metaItem}>
             <Ionicons name="time-outline" size={12} color="rgba(255,255,255,0.7)" />
@@ -134,7 +136,7 @@ export default function BlogScreen() {
           </View>
           <View style={styles.metaItem}>
             <Ionicons name="calendar-outline" size={12} color="#94a3b8" />
-            <Text style={styles.cardMetaText}>{formatDate(blog.date_publication)}</Text>
+            <Text style={styles.cardMetaText}>{formatDate(blog.date_publication, locale)}</Text>
           </View>
           {blog.auteur && (
             <View style={styles.metaItem}>
@@ -167,8 +169,17 @@ export default function BlogScreen() {
           end={{ x: 1, y: 1 }}
           style={styles.heroOverlay}
         >
-          <Text style={styles.heroTitle}>Blog & Conseils</Text>
-          <Text style={styles.heroSubtitle}>Actus, tendances et expertises du marché</Text>
+          <TouchableOpacity
+            style={styles.heroRetour}
+            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
+            accessibilityRole="button"
+            accessibilityLabel={tr('Retour', 'Back')}
+            hitSlop={10}
+          >
+            <Ionicons name="chevron-back" size={22} color="#fff" />
+          </TouchableOpacity>
+          <Text style={styles.heroTitle}>{tr('Blog & Conseils', 'Blog & Advice')}</Text>
+          <Text style={styles.heroSubtitle}>{tr('Actus, tendances et expertises du marché', 'News, trends and market expertise')}</Text>
         </LinearGradient>
       </ImageBackground>
 
@@ -177,13 +188,13 @@ export default function BlogScreen() {
         <Ionicons name="search-outline" size={18} color="#065483" />
         <TextInput
           style={styles.searchInput}
-          placeholder="Titre, mot-clé, thème…"
+          placeholder={tr('Titre, mot-clé, thème…', 'Title, keyword, topic…')}
           placeholderTextColor="#94a3b8"
           value={query}
           onChangeText={setQuery}
         />
         {query.length > 0 && (
-          <TouchableOpacity onPress={() => setQuery('')}>
+          <TouchableOpacity onPress={() => setQuery('')} accessibilityLabel={tr('Effacer la recherche', 'Clear search')}>
             <Ionicons name="close-circle" size={18} color="#cbd5e1" />
           </TouchableOpacity>
         )}
@@ -193,7 +204,7 @@ export default function BlogScreen() {
       {loading ? (
         <View style={styles.loader}>
           <ActivityIndicator size="large" color="#065483" />
-          <Text style={styles.loaderText}>Chargement des articles…</Text>
+          <Text style={styles.loaderText}>{tr('Chargement des articles…', 'Loading articles…')}</Text>
         </View>
       ) : (
         <FlatList
@@ -205,12 +216,12 @@ export default function BlogScreen() {
           ListHeaderComponent={featured ? (
             <View style={{ marginBottom: 8 }}>
               <View style={styles.listSectionHeader}>
-                <Text style={styles.listSectionTitle}>À la une</Text>
+                <Text style={styles.listSectionTitle}>{tr('À la une', 'Featured')}</Text>
               </View>
               <FeaturedCard blog={featured} />
               {rest.length > 0 && (
                 <View style={[styles.listSectionHeader, { marginTop: 24 }]}>
-                  <Text style={styles.listSectionTitle}>Tous les articles</Text>
+                  <Text style={styles.listSectionTitle}>{tr('Tous les articles', 'All articles')}</Text>
                   <View style={styles.countPill}>
                     <Text style={styles.countText}>{filtered.length}</Text>
                   </View>
@@ -225,10 +236,10 @@ export default function BlogScreen() {
                 <View style={styles.emptyIcon}>
                   <Ionicons name="newspaper-outline" size={48} color="#cbd5e1" />
                 </View>
-                <Text style={styles.emptyTitle}>Aucun article trouvé</Text>
-                <Text style={styles.emptyText}>Modifiez votre recherche ou sélectionnez une autre catégorie.</Text>
+                <Text style={styles.emptyTitle}>{tr('Aucun article trouvé', 'No articles found')}</Text>
+                <Text style={styles.emptyText}>{tr('Modifiez votre recherche ou sélectionnez une autre catégorie.', 'Change your search or select another category.')}</Text>
                 <TouchableOpacity style={styles.emptyReset} onPress={() => { setQuery(''); setCat('all'); }}>
-                  <Text style={styles.emptyResetText}>Réinitialiser</Text>
+                  <Text style={styles.emptyResetText}>{tr('Réinitialiser', 'Reset')}</Text>
                 </TouchableOpacity>
               </View>
             ) : null
@@ -246,6 +257,7 @@ const styles = StyleSheet.create({
   hero: { width: '100%', height: 220 },
   heroImg: { borderBottomLeftRadius: 36, borderBottomRightRadius: 36 },
   heroOverlay: { flex: 1, paddingTop: 56, paddingHorizontal: 22, paddingBottom: 24, borderBottomLeftRadius: 36, borderBottomRightRadius: 36, justifyContent: 'flex-end' },
+  heroRetour: { position: 'absolute', top: 44, left: 16, width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
   heroEyebrow: { fontSize: 11, fontWeight: '700', color: 'rgba(255,255,255,0.6)', letterSpacing: 1.5, textTransform: 'uppercase', marginBottom: 6 },
   
   heroTitle: {

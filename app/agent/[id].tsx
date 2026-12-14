@@ -1,5 +1,11 @@
+import ConnexionRequise from '@/components/auth/ConnexionRequise';
+import FavoriBouton from '@/components/favoris/FavoriBouton';
+import { useFormulaireClavier } from '@/hooks/useFormulaireClavier';
+import { rafraichirSession, useSession } from '@/hooks/useSession';
+import { useLangue, type Langue } from '@/i18n';
 import { getResource, postResource } from '@/services/api';
 import { estAgentDjamabizz } from '@/utils/djamabizz';
+import { lienAvisAgent } from '@/utils/lienAvis';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -13,6 +19,7 @@ import {
   ImageBackground,
   Linking,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -63,6 +70,7 @@ interface Property {
 }
 
 interface Review {
+  id_avis?: number;
   nom_client: string;
   note: number;
   commentaire: string;
@@ -77,8 +85,22 @@ const toArray = (v?: string | string[]): string[] => {
   return v.split(',').map(s => s.trim());
 };
 
-const formatPrice = (p: number, d = 'GNF') =>
-  new Intl.NumberFormat('fr-FR').format(p) + ' ' + d;
+const formatPrice = (p: number, d = 'GNF', locale = 'fr-FR') =>
+  new Intl.NumberFormat(locale).format(p) + ' ' + d;
+
+// Langues saisies par les agents (clé normalisée : minuscules, sans accents) → libellé anglais.
+const LANGUES_EN: Record<string, string> = {
+  francais: 'French', anglais: 'English', arabe: 'Arabic', espagnol: 'Spanish', allemand: 'German',
+  portugais: 'Portuguese', italien: 'Italian', chinois: 'Chinese', russe: 'Russian', soussou: 'Susu',
+  susu: 'Susu', peul: 'Fula', pular: 'Pular', poular: 'Pular', malinke: 'Malinke',
+  guerze: 'Kpelle (Guerzé)', kissi: 'Kissi', toma: 'Toma',
+};
+
+const libelleLangue = (l: string, langue: Langue) => {
+  if (langue !== 'en') return l;
+  const cle = l.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  return LANGUES_EN[cle] || l;
+};
 
 // ── Section header ──
 const SH = ({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) => (
@@ -100,6 +122,7 @@ const sh = StyleSheet.create({
 });
 
 export default function AgentProfileScreen() {
+  const { tr, langue, locale } = useLangue();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [loading, setLoading] = useState(true);
   const [agent, setAgent] = useState<Agent | null>(null);
@@ -111,8 +134,30 @@ export default function AgentProfileScreen() {
   const [reviews, setReviews] = useState<Review[]>([]);
   const [form, setForm] = useState({ nom: '', email: '', telephone: '', message: '' });
   const [sending, setSending] = useState(false);
+  const [avisForm, setAvisForm] = useState({ nom: '', email: '', commentaire: '' });
+  const [avisNote, setAvisNote] = useState(0);
+  const [sendingAvis, setSendingAvis] = useState(false);
+  // Avis réservés aux comptes connectés (401 → invitation à se reconnecter).
+  const { estConnecte } = useSession();
+  const [sessionAvisExpiree, setSessionAvisExpiree] = useState(false);
+  const avisConnexionRequise = !estConnecte || sessionAvisExpiree;
+  useEffect(() => {
+    if (estConnecte) setSessionAvisExpiree(false);
+  }, [estConnecte]);
+
+  // Formulaires en bas de page : dès qu'un champ est touché, tout le
+  // formulaire remonte en haut de l'écran, au-dessus du clavier.
+  const clavier = useFormulaireClavier([
+    'avis_nom', 'avis_commentaire',
+    'nom', 'email', 'telephone', 'message',
+  ]);
 
   useEffect(() => { loadAll(); }, [id]);
+
+  const loadReviews = async () => {
+    const res = await getResource(`/agents/${id}/avis?limit=10`);
+    setReviews(Array.isArray(res?.data?.avis?.data) ? res.data.avis.data : []);
+  };
 
   const loadAll = async () => {
     try {
@@ -133,13 +178,11 @@ export default function AgentProfileScreen() {
           getResource(`/proprietes?id_agent=${id}&statut=disponible&limit=6`).then(res => {
             if (res?.data?.data) setProperties(res.data.data);
           }),
-          getResource(`/avis-agents?id_agent=${id}&approuve=true&limit=10`).then(res => {
-            if (res?.data?.data) setReviews(res.data.data);
-          }),
+          loadReviews(),
         ]);
       }
     } catch {
-      Alert.alert('Erreur', "Impossible de charger le profil");
+      Alert.alert(tr('Erreur', 'Error'), tr('Impossible de charger le profil', 'Unable to load the profile'));
       router.back();
     } finally {
       setLoading(false);
@@ -148,7 +191,7 @@ export default function AgentProfileScreen() {
 
   const handleSubmit = async () => {
     if (!form.nom || !form.email || !form.message) {
-      Alert.alert('Champs requis', 'Veuillez remplir tous les champs obligatoires.');
+      Alert.alert(tr('Champs requis', 'Required fields'), tr('Veuillez remplir tous les champs obligatoires.', 'Please fill in all required fields.'));
       return;
     }
     try {
@@ -160,18 +203,62 @@ export default function AgentProfileScreen() {
         id_agent_assignee: id,
       });
       if (res.status === 201) {
-        Alert.alert('Message envoyé ✓', 'L\'agent vous répondra bientôt.');
+        Alert.alert(tr('Message envoyé ✓', 'Message sent ✓'), tr('L\'agent vous répondra bientôt.', 'The agent will get back to you soon.'));
         setForm({ nom: '', email: '', telephone: '', message: '' });
       }
-    } catch { Alert.alert('Erreur', "Impossible d'envoyer le message"); }
+    } catch { Alert.alert(tr('Erreur', 'Error'), tr("Impossible d'envoyer le message", 'Unable to send the message')); }
     finally { setSending(false); }
+  };
+
+  const handleAvisSubmit = async () => {
+    if (!avisNote) {
+      Alert.alert(tr('Note requise', 'Rating required'), tr('Touchez les étoiles pour choisir une note de 1 à 5.', 'Tap the stars to choose a rating from 1 to 5.'));
+      return;
+    }
+    if (!avisForm.commentaire.trim()) {
+      Alert.alert(tr('Champ requis', 'Required field'), tr('Veuillez écrire votre commentaire.', 'Please write your comment.'));
+      return;
+    }
+    try {
+      setSendingAvis(true);
+      // Compte obligatoire : le nom affiché par défaut est celui du compte connecté.
+      const res = await postResource('/avis-agents-public', {
+        id_agent: Number(id),
+        nom_client: avisForm.nom.trim() || undefined,
+        note: avisNote,
+        commentaire: avisForm.commentaire.trim(),
+      });
+      if (res.status === 201) {
+        Alert.alert(tr('Merci ✓', 'Thank you ✓'), tr('Votre avis a été publié.', 'Your review has been published.'));
+        setAvisForm({ nom: '', email: '', commentaire: '' });
+        setAvisNote(0);
+        await Promise.all([
+          loadReviews(),
+          getResource(`/agents-public/${id}`).then(r => { if (r?.data?.id_agent) setAgent(r.data); }),
+        ]);
+      } else if (res.status === 401) {
+        setSessionAvisExpiree(true);
+        rafraichirSession();
+      } else if (res.status === 422) {
+        const errors = Object.values((res.data as any)?.errors || {}) as string[][];
+        Alert.alert(tr('Formulaire invalide', 'Invalid form'), errors[0]?.[0] || tr('Veuillez vérifier vos informations.', 'Please check your information.'));
+      } else {
+        Alert.alert(tr('Erreur', 'Error'), (res.data as any)?.message || tr("Impossible d'enregistrer votre avis.", 'Unable to save your review.'));
+      }
+    } catch (e: any) {
+      Alert.alert(tr('Erreur', 'Error'), e?.response?.status === 429
+        ? tr('Trop de tentatives, réessayez dans une minute.', 'Too many attempts, please try again in a minute.')
+        : tr("Impossible d'envoyer votre avis.", 'Unable to send your review.'));
+    } finally {
+      setSendingAvis(false);
+    }
   };
 
   const badgeInfo = () => {
     if (!agent) return null;
     if (agent.badge === 'top_agent') return { label: '🏆 Top Agent', color: '#B45309', bg: '#FEF3C7' };
     if (agent.badge === 'expert') return { label: '⭐ Expert', color: '#065F46', bg: '#D1FAE5' };
-    if (agent.verifie) return { label: '✓ Vérifié', color: '#065483', bg: '#e0edf8' };
+    if (agent.verifie) return { label: tr('✓ Vérifié', '✓ Verified'), color: '#065483', bg: '#e0edf8' };
     return null;
   };
 
@@ -190,16 +277,16 @@ export default function AgentProfileScreen() {
       />
       <LinearGradient colors={['transparent', 'rgba(0,0,0,0.6)']} style={s.propGradient} />
       <View style={s.propBadge}>
-        <Text style={s.propBadgeText}>{p.operation === 'vente' ? '🏷 VENTE' : '🔑 LOUER'}</Text>
+        <Text style={s.propBadgeText}>{p.operation === 'vente' ? tr('🏷 VENTE', '🏷 FOR SALE') : tr('🔑 LOUER', '🔑 FOR RENT')}</Text>
       </View>
       <View style={s.propInfo}>
-        <Text style={s.propPrice}>{formatPrice(p.prix, p.devise)}</Text>
+        <Text style={s.propPrice}>{formatPrice(p.prix, p.devise, locale)}</Text>
         <Text style={s.propTitle} numberOfLines={1}>{p.titre}</Text>
         <View style={s.propMeta}>
           <Ionicons name="location-sharp" size={11} color="rgba(255,255,255,0.75)" />
           <Text style={s.propMetaText}>{p.ville}</Text>
           {p.surface > 0 && <Text style={s.propMetaText}>· {p.surface}m²</Text>}
-          {p.chambres > 0 && <Text style={s.propMetaText}>· {p.chambres}ch</Text>}
+          {p.chambres > 0 && <Text style={s.propMetaText}>{tr(`· ${p.chambres}ch`, `· ${p.chambres} bd`)}</Text>}
         </View>
       </View>
     </TouchableOpacity>
@@ -214,7 +301,7 @@ export default function AgentProfileScreen() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={s.reviewName}>{r.nom_client}</Text>
-          <Text style={s.reviewDate}>{new Date(r.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}</Text>
+          <Text style={s.reviewDate}>{new Date(r.created_at).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' })}</Text>
         </View>
         <View style={s.reviewStars}>
           {[1,2,3,4,5].map(i => (
@@ -229,7 +316,7 @@ export default function AgentProfileScreen() {
   if (loading) return (
     <View style={s.loader}>
       <ActivityIndicator size="large" color="#065483" />
-      <Text style={s.loaderText}>Chargement du profil…</Text>
+      <Text style={s.loaderText}>{tr('Chargement du profil…', 'Loading profile…')}</Text>
     </View>
   );
 
@@ -238,13 +325,15 @@ export default function AgentProfileScreen() {
   if (profilMasque) return (
     <View style={s.loader}>
       <Ionicons name="lock-closed-outline" size={60} color="#cbd5e1" />
-      <Text style={s.loaderText}>Profil non consultable</Text>
+      <Text style={s.loaderText}>{tr('Profil non consultable', 'Profile not available')}</Text>
       <Text style={[s.loaderText, { fontSize: 13, fontWeight: '400', textAlign: 'center', paddingHorizontal: 40 }]}>
-        Cette annonce est gérée directement par Shop Immobilier. Utilisez le
-        formulaire de contact de l'annonce pour être mis en relation.
+        {tr(
+          'Cette annonce est gérée directement par Shop Immobilier. Utilisez le formulaire de contact de l\'annonce pour être mis en relation.',
+          'This listing is managed directly by Shop Immobilier. Use the listing\'s contact form to get in touch.',
+        )}
       </Text>
       <TouchableOpacity style={s.backBtn} onPress={() => router.back()}>
-        <Text style={s.backBtnText}>Retour</Text>
+        <Text style={s.backBtnText}>{tr('Retour', 'Back')}</Text>
       </TouchableOpacity>
     </View>
   );
@@ -252,9 +341,9 @@ export default function AgentProfileScreen() {
   if (!agent) return (
     <View style={s.loader}>
       <Ionicons name="person-outline" size={60} color="#cbd5e1" />
-      <Text style={s.loaderText}>Agent introuvable</Text>
+      <Text style={s.loaderText}>{tr('Agent introuvable', 'Agent not found')}</Text>
       <TouchableOpacity style={s.backBtn} onPress={() => router.back()}>
-        <Text style={s.backBtnText}>Retour</Text>
+        <Text style={s.backBtnText}>{tr('Retour', 'Back')}</Text>
       </TouchableOpacity>
     </View>
   );
@@ -264,15 +353,32 @@ export default function AgentProfileScreen() {
   const badge = badgeInfo();
 
   return (
-    <ScrollView style={s.container} showsVerticalScrollIndicator={false}>
+    <ScrollView {...clavier.propsScrollView} style={s.container} showsVerticalScrollIndicator={false}>
 
       {/* ── Cover + Avatar ── */}
       <View style={s.cover}>
         <ImageBackground source={require('../../assets/images/sh26.jpg')} style={s.heroSection}  />
         
-        <TouchableOpacity style={s.coverBack} onPress={() => router.back()}>
+        <TouchableOpacity style={s.coverBack} onPress={() => router.back()} accessibilityLabel={tr('Retour', 'Back')}>
           <Ionicons name="arrow-back" size={22} color="#fff" />
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[s.coverBack, { left: undefined, right: 20 }]}
+          accessibilityLabel={tr("Partager le lien d'avis", 'Share the review link')}
+          onPress={() => Share.share({
+            message: tr(
+              `Donnez votre avis sur ${agent.utilisateur.prenom} ${agent.utilisateur.nom}, agent Shop Immobilier : ${lienAvisAgent(agent.id_agent)}`,
+              `Leave a review for ${agent.utilisateur.prenom} ${agent.utilisateur.nom}, Shop Immobilier agent: ${lienAvisAgent(agent.id_agent)}`,
+            ),
+          })}
+        >
+          <Ionicons name="share-social" size={20} color="#fff" />
+        </TouchableOpacity>
+
+        <View style={[s.coverBack, { left: undefined, right: 74 }]}>
+          <FavoriBouton type="agent" id={agent.id_agent} taille={21} couleur="#fff" />
+        </View>
 
         {/* Avatar bottom-left */}
         <View style={s.avatarBlock}>
@@ -297,7 +403,7 @@ export default function AgentProfileScreen() {
         <View style={s.nameRow}>
           <View style={{ flex: 1 }}>
             <Text style={s.name}>{agent.utilisateur.prenom} {agent.utilisateur.nom}</Text>
-            <Text style={s.titleLine}>{agent.titre || 'Agent Immobilier'}</Text>
+            <Text style={s.titleLine}>{agent.titre || tr('Agent Immobilier', 'Real Estate Agent')}</Text>
           </View>
           {badge && (
             <View style={[s.badgePill, { backgroundColor: badge.bg }]}>
@@ -309,10 +415,15 @@ export default function AgentProfileScreen() {
         {/* Stats bar */}
         <View style={s.statsBar}>
           {[
-            { val: (agent.note_moyenne || 0), label: 'Note', icon: 'star', color: '#EC9107' },
-            { val: String(agent.avis_count || 0), label: 'Avis', icon: 'chatbubbles', color: '#065483' },
-            { val: String(agent.proprietes_count || 0), label: 'Ventes', icon: 'home', color: '#16A34A' },
-            { val: String(agent.annees_experience || 0) + ' ans', label: 'Expérience', icon: 'ribbon', color: '#B45309' },
+            { val: (agent.note_moyenne || 0), label: tr('Note', 'Rating'), icon: 'star', color: '#EC9107' },
+            { val: String(agent.avis_count || 0), label: tr('Avis', 'Reviews'), icon: 'chatbubbles', color: '#065483' },
+            { val: String(agent.proprietes_count || 0), label: tr('Ventes', 'Sales'), icon: 'home', color: '#16A34A' },
+            {
+              val: tr(`${agent.annees_experience || 0} ans`, `${agent.annees_experience || 0} yr${(agent.annees_experience || 0) === 1 ? '' : 's'}`),
+              label: tr('Expérience', 'Experience'),
+              icon: 'ribbon',
+              color: '#B45309',
+            },
           ].map((st, i, arr) => (
             <View key={i} style={[s.statItem, i < arr.length - 1 && s.statBorder]}>
               <Ionicons name={st.icon as any} size={16} color={st.color} />
@@ -325,7 +436,7 @@ export default function AgentProfileScreen() {
         {/* Bio */}
         {agent.biographie && (
           <View style={s.section}>
-            <SH title="À propos" />
+            <SH title={tr('À propos', 'About')} />
             <Text style={s.bio}>{agent.biographie}</Text>
           </View>
         )}
@@ -333,7 +444,7 @@ export default function AgentProfileScreen() {
         {/* Specialties */}
         {specs.length > 0 && (
           <View style={s.section}>
-            <SH title="Spécialités" />
+            <SH title={tr('Spécialités', 'Specialties')} />
             <View style={s.tagsRow}>
               {specs.map((sp, i) => (
                 <View key={i} style={s.tag}>
@@ -347,11 +458,11 @@ export default function AgentProfileScreen() {
         {/* Languages */}
         {langs.length > 0 && (
           <View style={s.section}>
-            <SH title="Langues parlées" />
+            <SH title={tr('Langues parlées', 'Languages spoken')} />
             <View style={s.tagsRow}>
               {langs.map((l, i) => (
                 <View key={i} style={[s.tag, s.tagBlue]}>
-                  <Text style={[s.tagText, { color: '#065483' }]}>🌐 {l}</Text>
+                  <Text style={[s.tagText, { color: '#065483' }]}>🌐 {libelleLangue(l, langue)}</Text>
                 </View>
               ))}
             </View>
@@ -360,12 +471,12 @@ export default function AgentProfileScreen() {
 
         {/* Contact buttons */}
         <View style={s.section}>
-          <SH title="Contacter" />
+          <SH title={tr('Contacter', 'Contact')} />
           <View style={s.contactRow}>
             {agent.telephone_bureau && (
               <TouchableOpacity style={s.contactBtnPrimary} onPress={() => Linking.openURL(`tel:${agent.telephone_bureau}`)}>
                 <Ionicons name="call" size={18} color="#fff" />
-                <Text style={s.contactBtnText}>Appeler</Text>
+                <Text style={s.contactBtnText}>{tr('Appeler', 'Call')}</Text>
               </TouchableOpacity>
             )}
             {agent.whatsapp && (
@@ -403,8 +514,8 @@ export default function AgentProfileScreen() {
         {properties.length > 0 && (
           <View style={s.section}>
             <SH
-              title={`Annonces (${properties.length})`}
-              action="Voir tout"
+              title={tr(`Annonces (${properties.length})`, `Listings (${properties.length})`)}
+              action={tr('Voir tout', 'See all')}
               onAction={() => router.push({ pathname: '/property', params: { agentId: id } })}
             />
             <FlatList
@@ -419,36 +530,102 @@ export default function AgentProfileScreen() {
         )}
 
         {/* Reviews */}
-        {reviews.length > 0 && (
-          <View style={s.section}>
-            <SH title={`Avis clients (${reviews.length})`} />
-            {reviews.slice(0, 3).map((r, i) => <ReviewCard key={i} r={r} />)}
+        <View style={s.section}>
+          <SH title={tr(`Avis clients (${agent.avis_count || reviews.length})`, `Customer reviews (${agent.avis_count || reviews.length})`)} />
+          {reviews.length === 0
+            ? <Text style={s.bio}>{tr('Aucun avis pour le moment. Soyez le premier à partager votre expérience !', 'No reviews yet. Be the first to share your experience!')}</Text>
+            : reviews.slice(0, 3).map((r, i) => <ReviewCard key={r.id_avis ?? i} r={r} />)}
+        </View>
+
+        {/* Review form */}
+        <View {...clavier.bloc('avis')} style={[s.formBox, { marginBottom: 26 }]}>
+          <Text style={s.formTitle}>{tr('Laisser un avis', 'Leave a review')}</Text>
+          <Text style={s.formSubtitle}>{tr('Notez votre expérience avec cet agent', 'Rate your experience with this agent')}</Text>
+
+          {avisConnexionRequise ? (
+            <ConnexionRequise
+              message={
+                sessionAvisExpiree
+                  ? tr('Votre session a expiré. Reconnectez-vous pour publier votre avis.', 'Your session has expired. Sign in again to publish your review.')
+                  : tr(
+                      'Un compte est nécessaire pour noter un agent : connectez-vous ou créez-le gratuitement.',
+                      'You need an account to rate an agent: sign in or create one for free.',
+                    )
+              }
+            />
+          ) : (
+          <>
+          <View style={s.starPicker}>
+            {[1, 2, 3, 4, 5].map(i => (
+              <TouchableOpacity
+                key={i}
+                onPress={() => setAvisNote(i)}
+                hitSlop={6}
+                accessibilityLabel={tr(`${i} étoile${i > 1 ? 's' : ''}`, `${i} star${i > 1 ? 's' : ''}`)}
+              >
+                <Ionicons name={i <= avisNote ? 'star' : 'star-outline'} size={34} color="#EC9107" />
+              </TouchableOpacity>
+            ))}
           </View>
-        )}
+
+          <TextInput
+            {...clavier.champ('avis_nom')}
+            style={s.input}
+            placeholder={tr('Nom affiché (facultatif : nom de votre compte)', 'Display name (optional: your account name)')}
+            placeholderTextColor="#94a3b8"
+            maxLength={100}
+            value={avisForm.nom}
+            onChangeText={t => setAvisForm(prev => ({ ...prev, nom: t }))}
+          />
+          <TextInput
+            {...clavier.champ('avis_commentaire', { multiligne: true })}
+            style={[s.input, s.textArea]}
+            placeholder={tr('Votre commentaire *', 'Your comment *')}
+            placeholderTextColor="#94a3b8"
+            multiline
+            numberOfLines={4}
+            maxLength={2000}
+            value={avisForm.commentaire}
+            onChangeText={t => setAvisForm(prev => ({ ...prev, commentaire: t }))}
+          />
+
+          <TouchableOpacity style={s.submitBtn} onPress={handleAvisSubmit} disabled={sendingAvis} activeOpacity={0.85}>
+            {sendingAvis
+              ? <ActivityIndicator color="#fff" />
+              : <>
+                  <Ionicons name="star" size={18} color="#fff" />
+                  <Text style={s.submitBtnText}>{tr('Publier mon avis', 'Publish my review')}</Text>
+                </>
+            }
+          </TouchableOpacity>
+          </>
+          )}
+        </View>
 
         {/* Contact form */}
-        <View style={s.formBox}>
-          <Text style={s.formTitle}>Envoyer un message</Text>
-          <Text style={s.formSubtitle}>Réponse sous 24h garantie</Text>
+        <View {...clavier.bloc('contact')} style={s.formBox}>
+          <Text style={s.formTitle}>{tr('Envoyer un message', 'Send a message')}</Text>
+          <Text style={s.formSubtitle}>{tr('Réponse sous 24h garantie', 'Reply guaranteed within 24 hours')}</Text>
 
           {[
-            { key: 'nom', placeholder: 'Votre nom *', keyboard: 'default' },
-            { key: 'email', placeholder: 'Votre email *', keyboard: 'email-address' },
-            { key: 'telephone', placeholder: 'Votre téléphone', keyboard: 'phone-pad' },
+            { key: 'nom', placeholder: tr('Votre nom *', 'Your name *'), keyboard: 'default' },
+            { key: 'email', placeholder: tr('Votre email *', 'Your email *'), keyboard: 'email-address' },
+            { key: 'telephone', placeholder: tr('Votre téléphone', 'Your phone number'), keyboard: 'phone-pad' },
           ].map(f => (
             <TextInput
               key={f.key}
+              {...clavier.champ(f.key as 'nom' | 'email' | 'telephone', { keyboardType: f.keyboard as any })}
               style={s.input}
               placeholder={f.placeholder}
               placeholderTextColor="#94a3b8"
-              keyboardType={f.keyboard as any}
               value={(form as any)[f.key]}
               onChangeText={t => setForm(prev => ({ ...prev, [f.key]: t }))}
             />
           ))}
           <TextInput
+            {...clavier.champ('message', { multiligne: true })}
             style={[s.input, s.textArea]}
-            placeholder="Votre message *"
+            placeholder={tr('Votre message *', 'Your message *')}
             placeholderTextColor="#94a3b8"
             multiline
             numberOfLines={4}
@@ -461,7 +638,7 @@ export default function AgentProfileScreen() {
               ? <ActivityIndicator color="#fff" />
               : <>
                   <Ionicons name="send" size={18} color="#fff" />
-                  <Text style={s.submitBtnText}>Envoyer le message</Text>
+                  <Text style={s.submitBtnText}>{tr('Envoyer le message', 'Send message')}</Text>
                 </>
             }
           </TouchableOpacity>
@@ -469,6 +646,7 @@ export default function AgentProfileScreen() {
       </View>
 
       <View style={{ height: 80 }} />
+      {clavier.espaceClavier}
     </ScrollView>
   );
 }
@@ -557,6 +735,7 @@ const s = StyleSheet.create({
   formSubtitle: { fontSize: 13, color: '#94a3b8', fontWeight: '500', marginBottom: 16 },
   input: { backgroundColor: '#fff', borderRadius: 16, paddingHorizontal: 16, paddingVertical: 13, fontSize: 15, color: '#0f172a', marginBottom: 12, borderWidth: 1.5, borderColor: '#e2e8f0', fontWeight: '500' },
   textArea: { height: 110, textAlignVertical: 'top' },
+  starPicker: { flexDirection: 'row', justifyContent: 'center', gap: 10, marginBottom: 16 },
   submitBtn: { backgroundColor: '#065483', borderRadius: 18, paddingVertical: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 4 },
   submitBtnText: { color: '#fff', fontSize: 16, fontWeight: '800', letterSpacing: -0.2 },
 });

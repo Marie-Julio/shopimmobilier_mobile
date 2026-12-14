@@ -1,51 +1,65 @@
-import useDjamabizzGuard from '@/hooks/useDjamabizzGuard';
+import {
+  FORM_COLORS,
+  FORM_RADIUS,
+  FormButton,
+  FormChips,
+  FormDateInput,
+  FormField,
+  FormFooter,
+  FormInput,
+  FormRow,
+  FormScreen,
+  FormSection,
+  FormSegmented,
+  FormSelect,
+  FormSwitch,
+} from '@/components/form';
+import useDjamabizzGuard, { useEspaceOngletsDjamabizz } from '@/hooks/useDjamabizzGuard';
 import { useFormulaireClavier } from '@/hooks/useFormulaireClavier';
+import { trad, useLangue } from '@/i18n';
 import { deleteResource, getResource, postFile } from '@/services/api';
 import { showAlert } from '@/utils/alert';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { jwtDecode } from 'jwt-decode';
 import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 const apiUrl = process.env.EXPO_PUBLIC_STORAGE_URL || process.env.EXPO_PUBLIC_API_URI_BASE;
+const RETOUR_TABLEAU_DE_BORD = '/djamabizz/dashboard' as Href;
+
+type Tr = (fr: string, en: string) => string;
+type OptionTraduite = { fr: string; en: string; value: string };
+
+/** Options d'un sélecteur dans la langue courante (résolu dans le composant). */
+const traduire = (options: OptionTraduite[], tr: Tr) => options.map((o) => ({ label: tr(o.fr, o.en), value: o.value }));
 
 // Options pour les sélecteurs
-const TYPE_OPTIONS = [
-  { label: 'Appartement', value: 'appartement' },
-  { label: 'Maison', value: 'maison' },
-  { label: 'Terrain', value: 'terrain' },
-  { label: 'Commerce', value: 'commerce' },
-  { label: 'Bureau', value: 'bureau' },
-  { label: 'Entrepôt', value: 'entrepot' },
-  { label: 'Autre', value: 'autre' },
+const TYPE_OPTIONS: OptionTraduite[] = [
+  { fr: 'Appartement', en: 'Apartment', value: 'appartement' },
+  { fr: 'Maison', en: 'House', value: 'maison' },
+  { fr: 'Terrain', en: 'Land', value: 'terrain' },
+  { fr: 'Commerce', en: 'Retail space', value: 'commerce' },
+  { fr: 'Bureau', en: 'Office', value: 'bureau' },
+  { fr: 'Entrepôt', en: 'Warehouse', value: 'entrepot' },
+  { fr: 'Autre', en: 'Other', value: 'autre' },
 ];
 
-const OPERATION_OPTIONS = [
-  { label: 'À vendre', value: 'vente' },
-  { label: 'À louer', value: 'location' },
-  { label: 'Location saisonnière', value: 'location_saisonniere' },
-  { label: 'Échange', value: 'echange' },
+const OPERATION_OPTIONS: OptionTraduite[] = [
+  { fr: 'À vendre', en: 'For sale', value: 'vente' },
+  { fr: 'À louer', en: 'For rent', value: 'location' },
+  { fr: 'Location saisonnière', en: 'Holiday rental', value: 'location_saisonniere' },
+  { fr: 'Échange', en: 'Exchange', value: 'echange' },
 ];
 
-const ETAT_OPTIONS = [
-  { label: 'Neuf', value: 'neuf' },
-  { label: 'Excellent', value: 'excellent' },
-  { label: 'Bon', value: 'bon' },
-  { label: 'À rénover', value: 'renovation' },
-  { label: 'À rénover complètement', value: 'a_renover' },
+const ETAT_OPTIONS: OptionTraduite[] = [
+  { fr: 'Neuf', en: 'New', value: 'neuf' },
+  { fr: 'Excellent', en: 'Excellent', value: 'excellent' },
+  { fr: 'Bon', en: 'Good', value: 'bon' },
+  { fr: 'À rénover', en: 'Needs renovation', value: 'renovation' },
+  { fr: 'À rénover complètement', en: 'Needs full renovation', value: 'a_renover' },
 ];
 
 const DEVISE_OPTIONS = [
@@ -55,12 +69,26 @@ const DEVISE_OPTIONS = [
   { label: 'XOF', value: 'XOF' },
 ];
 
-const STATUT_OPTIONS = [
-  { label: 'Disponible', value: 'disponible' },
-  { label: 'Réservé', value: 'reserve' },
-  { label: 'Vendu', value: 'vendu' },
-  { label: 'Loué', value: 'loue' },
-  { label: 'Archivé', value: 'archived' },
+const STATUT_OPTIONS: OptionTraduite[] = [
+  { fr: 'Disponible', en: 'Available', value: 'disponible' },
+  { fr: 'Réservé', en: 'Reserved', value: 'reserve' },
+  { fr: 'Vendu', en: 'Sold', value: 'vendu' },
+  { fr: 'Loué', en: 'Rented', value: 'loue' },
+  { fr: 'Archivé', en: 'Archived', value: 'archived' },
+];
+
+const EQUIPEMENTS: { key: string; fr: string; en: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { key: 'meuble', fr: 'Meublé', en: 'Furnished', icon: 'bed-outline' },
+  { key: 'climatisation', fr: 'Climatisation', en: 'Air conditioning', icon: 'snow-outline' },
+  { key: 'chauffage', fr: 'Chauffage', en: 'Heating', icon: 'flame-outline' },
+  { key: 'internet', fr: 'Internet', en: 'Internet', icon: 'wifi-outline' },
+  { key: 'piscine', fr: 'Piscine', en: 'Swimming pool', icon: 'water-outline' },
+  { key: 'jardin', fr: 'Jardin', en: 'Garden', icon: 'leaf-outline' },
+  { key: 'terrasse', fr: 'Terrasse', en: 'Terrace', icon: 'sunny-outline' },
+  { key: 'parking', fr: 'Parking', en: 'Parking', icon: 'car-outline' },
+  { key: 'ascenseur', fr: 'Ascenseur', en: 'Lift', icon: 'swap-vertical-outline' },
+  { key: 'gardiennage', fr: 'Gardiennage', en: 'Security guard', icon: 'shield-outline' },
+  { key: 'camera', fr: 'Caméra', en: 'Security camera', icon: 'camera-outline' },
 ];
 
 export default function EditProperty() {
@@ -71,6 +99,8 @@ export default function EditProperty() {
 
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const onglets = useEspaceOngletsDjamabizz();
+  const { tr } = useLangue();
 
   // États généraux
   const [loading, setLoading] = useState(true);
@@ -114,18 +144,10 @@ export default function EditProperty() {
   });
 
   // Remontée du champ au-dessus du clavier + « Entrée » = champ suivant.
-  const clavier = useFormulaireClavier(['titre', 'description', 'prix', 'surface', 'chambres', 'salles_de_bain', 'adresse', 'ville', 'quartier', 'expire_le']);
-
+  const clavier = useFormulaireClavier(['titre', 'description', 'prix', 'surface', 'chambres', 'salles_de_bain', 'adresse', 'ville', 'quartier']);
 
   const [existingImages, setExistingImages] = useState<any[]>([]);
   const [existingVideo, setExistingVideo] = useState<string | null>(null);
-
-  // États pour les modales
-  const [showTypeModal, setShowTypeModal] = useState(false);
-  const [showOperationModal, setShowOperationModal] = useState(false);
-  const [showEtatModal, setShowEtatModal] = useState(false);
-  const [showDeviseModal, setShowDeviseModal] = useState(false);
-  const [showStatutModal, setShowStatutModal] = useState(false);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -196,7 +218,8 @@ export default function EditProperty() {
       if (data.video) setExistingVideo(data.video);
     } catch (error) {
       console.error('Erreur chargement propriété:', error);
-      showAlert('Erreur', 'Impossible de charger la propriété');
+      // trad() : appelé depuis l'effet de chargement, évalué au moment de l'erreur.
+      showAlert(trad('Erreur', 'Error'), trad('Impossible de charger la propriété', 'Unable to load the property'));
       router.back();
     } finally {
       setLoading(false);
@@ -210,20 +233,15 @@ export default function EditProperty() {
   // Vérification d'autorisation
   if (!loading && property && idAgent !== property.id_agent) {
     return (
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-            <Ionicons name="arrow-back" size={24} color="#0f172a" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Modifier</Text>
-          <View style={{ width: 40 }} />
-        </View>
-        <View style={styles.center}>
-          <Ionicons name="lock-closed" size={48} color="#dc2626" />
-          <Text style={styles.unauthorizedText}>
-            Vous n'êtes pas autorisé à modifier cette propriété.
-          </Text>
-        </View>
+      <View style={styles.flex} onLayout={onglets.onLayout}>
+        <FormScreen title={tr('Modifier', 'Edit')} variant="espace" leftIcon="back" fallbackHref={RETOUR_TABLEAU_DE_BORD}>
+          <View style={styles.center}>
+            <Ionicons name="lock-closed" size={48} color={FORM_COLORS.danger} />
+            <Text style={styles.unauthorizedText}>
+              {tr("Vous n'êtes pas autorisé à modifier cette propriété.", 'You are not allowed to edit this property.')}
+            </Text>
+          </View>
+        </FormScreen>
       </View>
     );
   }
@@ -243,7 +261,7 @@ export default function EditProperty() {
   const pickImages = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      showAlert('Permission refusée', 'Autorisez l\'accès à la galerie');
+      showAlert(tr('Permission refusée', 'Permission denied'), tr('Autorisez l\'accès à la galerie', 'Allow access to your photo library'));
       return;
     }
 
@@ -261,7 +279,7 @@ export default function EditProperty() {
         formData.new_images.length +
         result.assets.length;
       if (totalImages > 40) {
-        showAlert('Limite atteinte', 'Maximum 40 images autorisées.');
+        showAlert(tr('Limite atteinte', 'Limit reached'), tr('Maximum 40 images autorisées.', 'Maximum 40 images allowed.'));
         return;
       }
 
@@ -269,7 +287,7 @@ export default function EditProperty() {
         (asset) => (asset.fileSize || 0) > 5 * 1024 * 1024
       );
       if (oversized.length > 0) {
-        showAlert('Fichier trop volumineux', 'Certaines images dépassent 5MB.');
+        showAlert(tr('Fichier trop volumineux', 'File too large'), tr('Certaines images dépassent 5MB.', 'Some images exceed 5 MB.'));
         return;
       }
 
@@ -315,7 +333,7 @@ export default function EditProperty() {
   const pickVideo = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      showAlert('Permission refusée', 'Autorisez l\'accès à la galerie');
+      showAlert(tr('Permission refusée', 'Permission denied'), tr('Autorisez l\'accès à la galerie', 'Allow access to your photo library'));
       return;
     }
 
@@ -328,13 +346,13 @@ export default function EditProperty() {
     if (!result.canceled && result.assets.length > 0) {
       const videoAsset = result.assets[0];
       if (videoAsset.fileSize && videoAsset.fileSize > 300 * 1024 * 1024) {
-        showAlert('Trop volumineux', 'La vidéo ne doit pas dépasser 300MB');
+        showAlert(tr('Trop volumineux', 'File too large'), tr('La vidéo ne doit pas dépasser 300MB', 'The video must not exceed 300 MB'));
         return;
       }
       const mimeType = videoAsset.mimeType || '';
       const allowed = ['video/mp4', 'video/avi', 'video/mpeg', 'video/quicktime', 'video/x-msvideo'];
       if (!allowed.some((type) => mimeType.includes(type))) {
-        showAlert('Format non supporté', 'Formats acceptés: MP4, AVI, MPEG, MOV');
+        showAlert(tr('Format non supporté', 'Unsupported format'), tr('Formats acceptés: MP4, AVI, MPEG, MOV', 'Accepted formats: MP4, AVI, MPEG, MOV'));
         return;
       }
       setFormData((prev) => ({
@@ -356,17 +374,17 @@ export default function EditProperty() {
   // ==================== VALIDATION ====================
   const validateForm = () => {
     const newErrors: Record<string, string> = {};
-    if (!formData.titre.trim()) newErrors.titre = 'Le titre est requis';
-    if (!formData.description.trim()) newErrors.description = 'La description est requise';
-    if (!formData.prix) newErrors.prix = 'Le prix est requis';
-    if (formData.prix && parseFloat(formData.prix) < 0) newErrors.prix = 'Le prix doit être positif';
-    if (!formData.adresse.trim()) newErrors.adresse = 'L\'adresse est requise';
-    if (!formData.ville.trim()) newErrors.ville = 'La ville est requise';
+    if (!formData.titre.trim()) newErrors.titre = tr('Le titre est requis', 'Title is required');
+    if (!formData.description.trim()) newErrors.description = tr('La description est requise', 'Description is required');
+    if (!formData.prix) newErrors.prix = tr('Le prix est requis', 'Price is required');
+    if (formData.prix && parseFloat(formData.prix) < 0) newErrors.prix = tr('Le prix doit être positif', 'Price must be positive');
+    if (!formData.adresse.trim()) newErrors.adresse = tr('L\'adresse est requise', 'Address is required');
+    if (!formData.ville.trim()) newErrors.ville = tr('La ville est requise', 'City is required');
 
     const totalImages =
       existingImages.length - formData.delete_images.length + formData.new_images.length;
-    if (totalImages === 0) newErrors.images = 'Au moins une image est requise';
-    else if (totalImages > 40) newErrors.images = 'Maximum 40 images autorisées';
+    if (totalImages === 0) newErrors.images = tr('Au moins une image est requise', 'At least one image is required');
+    else if (totalImages > 40) newErrors.images = tr('Maximum 40 images autorisées', 'Maximum 40 images allowed');
 
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -375,7 +393,7 @@ export default function EditProperty() {
   // ==================== SOUMISSION ====================
   const handleSubmit = async () => {
     if (!validateForm()) {
-      showAlert('Erreur', 'Veuillez corriger les champs en rouge.');
+      showAlert(tr('Erreur', 'Error'), tr('Veuillez corriger les champs en rouge.', 'Please correct the fields in red.'));
       return;
     }
 
@@ -449,15 +467,22 @@ export default function EditProperty() {
         const details = res.data?.errors
           ? Object.values(res.data.errors as Record<string, string[]>).flat().join('\n')
           : res.data?.message;
-        showAlert('Erreur', details || `Mise à jour refusée (code ${res.status}).`);
+        showAlert(
+          tr('Erreur', 'Error'),
+          details || tr(`Mise à jour refusée (code ${res.status}).`, `Update refused (code ${res.status}).`)
+        );
         return;
       }
 
-      showAlert('Succès', 'Propriété mise à jour avec succès');
+      showAlert(tr('Succès', 'Success'), tr('Propriété mise à jour avec succès', 'Property updated successfully'));
       router.back();
-    } catch (error) {
-      console.error('Erreur mise à jour:', error);
-      showAlert('Erreur', 'Impossible de mettre à jour la propriété');
+    } catch (error: any) {
+      console.error('Erreur mise à jour:', error?.response?.status, error?.response?.data ?? error);
+      const detail = error?.response?.data?.message || error?.message;
+      showAlert(
+        tr('Erreur', 'Error'),
+        `${tr('Impossible de mettre à jour la propriété', 'Unable to update the property')}${detail ? `\n(${detail})` : ''}`
+      );
     } finally {
       setSaving(false);
     }
@@ -466,11 +491,14 @@ export default function EditProperty() {
   // ==================== SUPPRESSION ====================
   const confirmDelete = () => {
     showAlert(
-      'Confirmer la suppression',
-      'Êtes-vous sûr de vouloir supprimer cette propriété ? Cette action est irréversible.',
+      tr('Confirmer la suppression', 'Confirm deletion'),
+      tr(
+        'Êtes-vous sûr de vouloir supprimer cette propriété ? Cette action est irréversible.',
+        'Are you sure you want to delete this property? This action cannot be undone.'
+      ),
       [
-        { text: 'Annuler', style: 'cancel' },
-        { text: 'Supprimer', style: 'destructive', onPress: handleDelete },
+        { text: tr('Annuler', 'Cancel'), style: 'cancel' },
+        { text: tr('Supprimer', 'Delete'), style: 'destructive', onPress: handleDelete },
       ]
     );
   };
@@ -478,551 +506,369 @@ export default function EditProperty() {
   const handleDelete = async () => {
     try {
       await deleteResource(`/proprietes/${id}`);
-      showAlert('Succès', 'Propriété supprimée');
+      showAlert(tr('Succès', 'Success'), tr('Propriété supprimée', 'Property deleted'));
       router.back();
-    } catch (error) {
-      showAlert('Erreur', 'Impossible de supprimer la propriété');
+    } catch {
+      showAlert(tr('Erreur', 'Error'), tr('Impossible de supprimer la propriété', 'Unable to delete the property'));
     }
   };
 
   // ==================== RENDU ====================
   if (loading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color="#065483" />
-        <Text style={{ marginTop: 12, color: '#64748b' }}>Chargement...</Text>
+      <View style={styles.flex} onLayout={onglets.onLayout}>
+        <FormScreen
+          title={tr('Modifier la propriété', 'Edit property')}
+          variant="espace"
+          leftIcon="back"
+          fallbackHref={RETOUR_TABLEAU_DE_BORD}
+        >
+          <View style={styles.center}>
+            <ActivityIndicator size="large" color={FORM_COLORS.primary} />
+            <Text style={styles.loadingText}>{tr('Chargement...', 'Loading...')}</Text>
+          </View>
+        </FormScreen>
       </View>
     );
   }
 
+  const videoPresente = (existingVideo && !formData.delete_video) || formData.video;
+  const typeOptions = traduire(TYPE_OPTIONS, tr);
+  const operationOptions = traduire(OPERATION_OPTIONS, tr);
+  const etatOptions = traduire(ETAT_OPTIONS, tr);
+  const statutOptions = traduire(STATUT_OPTIONS, tr);
+  const optionsEquipements = EQUIPEMENTS.map((e) => ({ label: tr(e.fr, e.en), value: e.key, icon: e.icon }));
+
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={24} color="#0f172a" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Modifier la propriété</Text>
-        <TouchableOpacity onPress={confirmDelete}>
-          <Ionicons name="trash-outline" size={24} color="#dc2626" />
-        </TouchableOpacity>
-      </View>
+    <View style={styles.flex} onLayout={onglets.onLayout}>
+      <FormScreen
+        title={tr('Modifier la propriété', 'Edit property')}
+        variant="espace"
+        leftIcon="back"
+        fallbackHref={RETOUR_TABLEAU_DE_BORD}
+        rightIcon="trash-outline"
+        onRightPress={confirmDelete}
+        rightAccessibilityLabel={tr('Supprimer la propriété', 'Delete property')}
+        scrollViewProps={clavier.propsScrollView}
+        footer={
+          <>
+            <FormFooter>
+              <FormButton
+                title={tr('Enregistrer', 'Save')}
+                icon="save-outline"
+                onPress={handleSubmit}
+                loading={saving}
+                style={styles.flex}
+              />
+            </FormFooter>
+            <View style={{ height: onglets.espaceBas }} />
+          </>
+        }
+      >
+        <FormSection title={tr('Informations de base', 'Basic information')}>
+          <FormField label={tr('Titre', 'Title')} required error={errors.titre}>
+            <FormInput
+              {...clavier.champ('titre')}
+              value={formData.titre}
+              onChangeText={(text) => handleChange('titre', text)}
+              placeholder={tr('Ex: Magnifique appartement 3 chambres', 'E.g. Beautiful 3-bedroom apartment')}
+              error={errors.titre}
+            />
+          </FormField>
 
-      <ScrollView
-        {...clavier.propsScrollView} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        {/* Titre */}
-        <View style={styles.field}>
-          <Text style={styles.label}>Titre *</Text>
-          <TextInput
-            {...clavier.champ('titre')}
-            style={[styles.input, errors.titre && styles.inputError]}
-            value={formData.titre}
-            onChangeText={(text) => handleChange('titre', text)}
-            placeholder="Ex: Magnifique appartement 3 chambres"
-          />
-          {errors.titre && <Text style={styles.errorText}>{errors.titre}</Text>}
-        </View>
+          <FormField label="Description" required error={errors.description}>
+            <FormInput
+              {...clavier.champ('description', { multiligne: true })}
+              value={formData.description}
+              onChangeText={(text) => handleChange('description', text)}
+              placeholder={tr('Description détaillée...', 'Detailed description...')}
+              numberOfLines={6}
+              error={errors.description}
+            />
+          </FormField>
 
-        {/* Description */}
-        <View style={styles.field}>
-          <Text style={styles.label}>Description *</Text>
-          <TextInput
-            {...clavier.champ('description', { multiligne: true })}
-            style={[styles.input, styles.textArea, errors.description && styles.inputError]}
-            value={formData.description}
-            onChangeText={(text) => handleChange('description', text)}
-            placeholder="Description détaillée..."
-            numberOfLines={6}
-            textAlignVertical="top"
-          />
-          {errors.description && <Text style={styles.errorText}>{errors.description}</Text>}
-        </View>
+          <FormField label="Type">
+            <FormSelect
+              value={formData.type}
+              options={typeOptions}
+              onChange={(value) => handleChange('type', value)}
+              title={tr('Type de bien', 'Property type')}
+            />
+          </FormField>
 
-        {/* Type */}
-        <TouchableOpacity style={styles.field} onPress={() => setShowTypeModal(true)}>
-          <Text style={styles.label}>Type</Text>
-          <View style={styles.selectBox}>
-            <Text style={styles.selectText}>
-              {TYPE_OPTIONS.find((o) => o.value === formData.type)?.label || 'Sélectionner'}
-            </Text>
-            <Ionicons name="chevron-down" size={20} color="#64748b" />
-          </View>
-        </TouchableOpacity>
+          <FormField label={tr('Opération', 'Transaction')}>
+            <FormSelect
+              value={formData.operation}
+              options={operationOptions}
+              onChange={(value) => handleChange('operation', value)}
+              title={tr('Opération', 'Transaction')}
+            />
+          </FormField>
 
-        {/* Opération */}
-        <TouchableOpacity style={styles.field} onPress={() => setShowOperationModal(true)}>
-          <Text style={styles.label}>Opération</Text>
-          <View style={styles.selectBox}>
-            <Text style={styles.selectText}>
-              {OPERATION_OPTIONS.find((o) => o.value === formData.operation)?.label || 'Sélectionner'}
-            </Text>
-            <Ionicons name="chevron-down" size={20} color="#64748b" />
-          </View>
-        </TouchableOpacity>
+          <FormField label={tr('État', 'Condition')}>
+            <FormSelect
+              value={formData.etat}
+              options={etatOptions}
+              onChange={(value) => handleChange('etat', value)}
+              title={tr('État du bien', 'Condition')}
+            />
+          </FormField>
+        </FormSection>
 
-        {/* État */}
-        <TouchableOpacity style={styles.field} onPress={() => setShowEtatModal(true)}>
-          <Text style={styles.label}>État</Text>
-          <View style={styles.selectBox}>
-            <Text style={styles.selectText}>
-              {ETAT_OPTIONS.find((o) => o.value === formData.etat)?.label || 'Sélectionner'}
-            </Text>
-            <Ionicons name="chevron-down" size={20} color="#64748b" />
-          </View>
-        </TouchableOpacity>
-
-        {/* Prix et devise */}
-        <View style={styles.row}>
-          <View style={[styles.field, { flex: 2, marginRight: 8 }]}>
-            <Text style={styles.label}>Prix *</Text>
-            <TextInput
-            {...clavier.champ('prix')}
-              style={[styles.input, errors.prix && styles.inputError]}
+        <FormSection title={tr('Prix', 'Price')}>
+          <FormField label={tr('Prix', 'Price')} required error={errors.prix}>
+            <FormInput
+              {...clavier.champ('prix')}
               value={formData.prix}
               onChangeText={(text) => handleChange('prix', text)}
               placeholder="0"
               keyboardType="numeric"
+              suffix={formData.devise}
+              error={errors.prix}
             />
-            {errors.prix && <Text style={styles.errorText}>{errors.prix}</Text>}
-          </View>
-          <TouchableOpacity style={[styles.field, { flex: 1 }]} onPress={() => setShowDeviseModal(true)}>
-            <Text style={styles.label}>Devise</Text>
-            <View style={styles.selectBox}>
-              <Text style={styles.selectText}>{formData.devise}</Text>
-              <Ionicons name="chevron-down" size={20} color="#64748b" />
-            </View>
-          </TouchableOpacity>
-        </View>
+          </FormField>
+          <FormField label={tr('Devise', 'Currency')}>
+            <FormSegmented
+              options={DEVISE_OPTIONS}
+              value={formData.devise}
+              onChange={(value) => handleChange('devise', value)}
+            />
+          </FormField>
+        </FormSection>
 
-        {/* Surface */}
-        <View style={styles.field}>
-          <Text style={styles.label}>Surface (m²)</Text>
-          <TextInput
-            {...clavier.champ('surface')}
-            style={styles.input}
-            value={formData.surface}
-            onChangeText={(text) => handleChange('surface', text)}
-            placeholder="0"
-            keyboardType="numeric"
-          />
-        </View>
-
-        {/* Chambres et SDB */}
-        <View style={styles.row}>
-          <View style={[styles.field, { flex: 1, marginRight: 8 }]}>
-            <Text style={styles.label}>Chambres</Text>
-            <TextInput
-            {...clavier.champ('chambres')}
-              style={styles.input}
-              value={formData.chambres}
-              onChangeText={(text) => handleChange('chambres', text)}
+        <FormSection title={tr('Caractéristiques', 'Features')}>
+          <FormField label={tr('Surface', 'Area')}>
+            <FormInput
+              {...clavier.champ('surface')}
+              value={formData.surface}
+              onChangeText={(text) => handleChange('surface', text)}
               placeholder="0"
               keyboardType="numeric"
+              suffix="m²"
             />
-          </View>
-          <View style={[styles.field, { flex: 1 }]}>
-            <Text style={styles.label}>Salles de bain</Text>
-            <TextInput
-            {...clavier.champ('salles_de_bain')}
-              style={styles.input}
-              value={formData.salles_de_bain}
-              onChangeText={(text) => handleChange('salles_de_bain', text)}
-              placeholder="0"
-              keyboardType="numeric"
-            />
-          </View>
-        </View>
+          </FormField>
+          <FormRow>
+            <FormField label={tr('Chambres', 'Bedrooms')} style={styles.flex}>
+              <FormInput
+                {...clavier.champ('chambres')}
+                value={formData.chambres}
+                onChangeText={(text) => handleChange('chambres', text)}
+                placeholder="0"
+                keyboardType="numeric"
+              />
+            </FormField>
+            <FormField label={tr('Salles de bain', 'Bathrooms')} style={styles.flex}>
+              <FormInput
+                {...clavier.champ('salles_de_bain')}
+                value={formData.salles_de_bain}
+                onChangeText={(text) => handleChange('salles_de_bain', text)}
+                placeholder="0"
+                keyboardType="numeric"
+              />
+            </FormField>
+          </FormRow>
+        </FormSection>
 
-        {/* Adresse, Ville, Quartier */}
-        <View style={styles.field}>
-          <Text style={styles.label}>Adresse *</Text>
-          <TextInput
-            {...clavier.champ('adresse')}
-            style={[styles.input, errors.adresse && styles.inputError]}
-            value={formData.adresse}
-            onChangeText={(text) => handleChange('adresse', text)}
-            placeholder="Ex: Rue 12, Quartier"
+        <FormSection title={tr('Localisation', 'Location')}>
+          <FormField label={tr('Adresse', 'Address')} required error={errors.adresse}>
+            <FormInput
+              {...clavier.champ('adresse')}
+              value={formData.adresse}
+              onChangeText={(text) => handleChange('adresse', text)}
+              placeholder={tr('Ex: Rue 12, Quartier', 'E.g. Street 12, Neighbourhood')}
+              leftIcon="location-outline"
+              error={errors.adresse}
+            />
+          </FormField>
+          <FormRow>
+            <FormField label={tr('Ville', 'City')} required error={errors.ville} style={{ flex: 2 }}>
+              <FormInput
+                {...clavier.champ('ville')}
+                value={formData.ville}
+                onChangeText={(text) => handleChange('ville', text)}
+                placeholder={tr('Ex: Conakry', 'E.g. Conakry')}
+                error={errors.ville}
+              />
+            </FormField>
+            <FormField label={tr('Quartier', 'Neighbourhood')} style={{ flex: 1.6 }}>
+              <FormInput
+                {...clavier.champ('quartier')}
+                value={formData.quartier}
+                onChangeText={(text) => handleChange('quartier', text)}
+                placeholder={tr('Ex: Sonfonia', 'E.g. Sonfonia')}
+              />
+            </FormField>
+          </FormRow>
+        </FormSection>
+
+        <FormSection
+          title={tr('Équipements', 'Amenities')}
+          description={tr('Touchez un équipement pour le sélectionner.', 'Tap an amenity to select it.')}
+        >
+          <FormChips
+            options={optionsEquipements}
+            values={EQUIPEMENTS.filter((e) => formData[e.key as keyof typeof formData]).map((e) => e.key)}
+            onToggle={toggleCheckbox}
           />
-          {errors.adresse && <Text style={styles.errorText}>{errors.adresse}</Text>}
-        </View>
-        <View style={styles.row}>
-          <View style={[styles.field, { flex: 2, marginRight: 8 }]}>
-            <Text style={styles.label}>Ville *</Text>
-            <TextInput
-            {...clavier.champ('ville')}
-              style={[styles.input, errors.ville && styles.inputError]}
-              value={formData.ville}
-              onChangeText={(text) => handleChange('ville', text)}
-              placeholder="Ex: Conakry"
-            />
-            {errors.ville && <Text style={styles.errorText}>{errors.ville}</Text>}
-          </View>
-          <View style={[styles.field, { flex: 1 }]}>
-            <Text style={styles.label}>Quartier</Text>
-            <TextInput
-            {...clavier.champ('quartier')}
-              style={styles.input}
-              value={formData.quartier}
-              onChangeText={(text) => handleChange('quartier', text)}
-              placeholder="Ex: Sonfonia"
-            />
-          </View>
-        </View>
+        </FormSection>
 
-        {/* Équipements */}
-        <Text style={[styles.label, { marginTop: 16 }]}>Équipements</Text>
-        <View style={styles.checkboxGrid}>
-          {[
-            { key: 'meuble', label: 'Meublé', icon: 'bed-outline' },
-            { key: 'climatisation', label: 'Climatisation', icon: 'snow-outline' },
-            { key: 'chauffage', label: 'Chauffage', icon: 'flame-outline' },
-            { key: 'internet', label: 'Internet', icon: 'wifi-outline' },
-            { key: 'piscine', label: 'Piscine', icon: 'water-outline' },
-            { key: 'jardin', label: 'Jardin', icon: 'leaf-outline' },
-            { key: 'terrasse', label: 'Terrasse', icon: 'sunny-outline' },
-            { key: 'parking', label: 'Parking', icon: 'car-outline' },
-            { key: 'ascenseur', label: 'Ascenseur', icon: 'elevator-outline' },
-            { key: 'gardiennage', label: 'Gardiennage', icon: 'shield-outline' },
-            { key: 'camera', label: 'Caméra', icon: 'camera-outline' },
-          ].map((item) => (
-            <TouchableOpacity
-              key={item.key}
-              style={styles.checkboxItem}
-              onPress={() => toggleCheckbox(item.key)}
-            >
-              <View
-                style={[
-                  styles.checkbox,
-                  formData[item.key as keyof typeof formData] && styles.checkboxChecked,
-                ]}
-              >
-                {formData[item.key as keyof typeof formData] && (
-                  <Ionicons name="checkmark" size={16} color="#fff" />
-                )}
-              </View>
-              <Ionicons name={item.icon as any} size={18} color="#0f172a" />
-              <Text style={styles.checkboxLabel}>{item.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        <FormSection title="Images *" description={tr('40 images au maximum, 5 Mo par image.', 'Up to 40 images, 5 MB per image.')}>
+          {errors.images ? <Text style={styles.errorText}>{errors.images}</Text> : null}
 
-        {/* Images */}
-        <Text style={[styles.label, { marginTop: 16 }]}>Images *</Text>
-        {errors.images && <Text style={styles.errorText}>{errors.images}</Text>}
-
-        {/* Images existantes */}
-        {existingImages.length > 0 && (
-          <View style={styles.imageSection}>
-            <Text style={styles.sectionSubtitle}>Images existantes ({existingImages.length})</Text>
-            <View style={styles.imageGrid}>
-              {existingImages.map((img) => {
-                const isMarked = formData.delete_images.includes(img.id_image);
-                return (
-                  <View key={img.id_image} style={styles.imageItem}>
-                    <Image source={{ uri: getImageUrl(img) }} style={styles.imageThumb} />
-                    {isMarked && (
-                      <View style={styles.imageOverlay}>
-                        <Text style={styles.imageOverlayText}>Supprimée</Text>
-                      </View>
-                    )}
-                    <TouchableOpacity
-                      style={[
-                        styles.imageAction,
-                        isMarked ? styles.imageActionUndo : styles.imageActionDelete,
-                      ]}
-                      onPress={() =>
-                        isMarked
-                          ? unmarkImageForDeletion(img.id_image)
-                          : markImageForDeletion(img.id_image)
-                      }
-                    >
-                      <Ionicons
-                        name={isMarked ? 'arrow-undo-outline' : 'trash-outline'}
-                        size={16}
-                        color="#fff"
-                      />
-                    </TouchableOpacity>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        {/* Nouvelles images */}
-        {formData.new_images.length > 0 && (
-          <View style={styles.imageSection}>
-            <Text style={styles.sectionSubtitle}>Nouvelles images ({formData.new_images.length})</Text>
-            <View style={styles.imageGrid}>
-              {formData.new_images.map((asset, index) => (
-                <View key={index} style={styles.imageItem}>
-                  <Image source={{ uri: asset.uri }} style={styles.imageThumb} />
-                  <TouchableOpacity
-                    style={[styles.imageAction, styles.imageActionDelete]}
-                    onPress={() => removeNewImage(index)}
-                  >
-                    <Ionicons name="close-outline" size={16} color="#fff" />
-                  </TouchableOpacity>
-                </View>
-              ))}
-            </View>
-          </View>
-        )}
-
-        <TouchableOpacity style={styles.uploadBtn} onPress={pickImages}>
-          <Ionicons name="cloud-upload-outline" size={20} color="#065483" />
-          <Text style={styles.uploadBtnText}>Ajouter des images</Text>
-        </TouchableOpacity>
-
-        {/* Vidéo */}
-        <Text style={[styles.label, { marginTop: 16 }]}>Vidéo de présentation (facultatif)</Text>
-        {(existingVideo && !formData.delete_video) || formData.video ? (
-          <View style={styles.videoPreview}>
-            <View style={styles.videoPlaceholder}>
-              <Ionicons name="videocam" size={40} color="#94a3b8" />
-              <Text style={styles.videoText}>
-                {formData.video
-                  ? `Nouvelle vidéo: ${formData.video.fileName || 'video'}`
-                  : 'Vidéo existante'}
+          {/* Images existantes */}
+          {existingImages.length > 0 && (
+            <View style={styles.imageSection}>
+              <Text style={styles.sectionSubtitle}>
+                {tr(`Images existantes (${existingImages.length})`, `Existing images (${existingImages.length})`)}
               </Text>
+              <View style={styles.imageGrid}>
+                {existingImages.map((img) => {
+                  const isMarked = formData.delete_images.includes(img.id_image);
+                  return (
+                    <View key={img.id_image} style={styles.imageItem}>
+                      <Image source={{ uri: getImageUrl(img) }} style={styles.imageThumb} />
+                      {isMarked && (
+                        <View style={styles.imageOverlay}>
+                          <Text style={styles.imageOverlayText}>{tr('Supprimée', 'Deleted')}</Text>
+                        </View>
+                      )}
+                      <Pressable
+                        style={[styles.imageAction, isMarked ? styles.imageActionUndo : styles.imageActionDelete]}
+                        onPress={() =>
+                          isMarked
+                            ? unmarkImageForDeletion(img.id_image)
+                            : markImageForDeletion(img.id_image)
+                        }
+                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          isMarked ? tr('Conserver la photo', 'Keep photo') : tr('Supprimer la photo', 'Delete photo')
+                        }
+                      >
+                        <Ionicons
+                          name={isMarked ? 'arrow-undo-outline' : 'trash-outline'}
+                          size={15}
+                          color="#fff"
+                        />
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </View>
             </View>
-            <TouchableOpacity style={styles.removeVideoBtn} onPress={removeVideo}>
-              <Ionicons name="trash-outline" size={20} color="#dc2626" />
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <TouchableOpacity style={styles.uploadBtn} onPress={pickVideo}>
-            <Ionicons name="videocam-outline" size={20} color="#065483" />
-            <Text style={styles.uploadBtnText}>Ajouter une vidéo</Text>
-          </TouchableOpacity>
-        )}
-
-        {/* Statut */}
-        <TouchableOpacity style={styles.field} onPress={() => setShowStatutModal(true)}>
-          <Text style={styles.label}>Statut</Text>
-          <View style={styles.selectBox}>
-            <Text style={styles.selectText}>
-              {STATUT_OPTIONS.find((o) => o.value === formData.statut)?.label || 'Sélectionner'}
-            </Text>
-            <Ionicons name="chevron-down" size={20} color="#64748b" />
-          </View>
-        </TouchableOpacity>
-
-        {/* Featured */}
-        <TouchableOpacity style={styles.checkboxItem} onPress={() => toggleCheckbox('featured')}>
-          <View style={[styles.checkbox, formData.featured && styles.checkboxChecked]}>
-            {formData.featured && <Ionicons name="checkmark" size={16} color="#fff" />}
-          </View>
-          <Ionicons name="star-outline" size={18} color="#0f172a" />
-          <Text style={styles.checkboxLabel}>Mettre en vedette</Text>
-        </TouchableOpacity>
-
-        {/* Date d'expiration */}
-        <View style={styles.field}>
-          <Text style={styles.label}>Date d'expiration</Text>
-          <TextInput
-            {...clavier.champ('expire_le')}
-            style={styles.input}
-            value={formData.expire_le}
-            onChangeText={(text) => handleChange('expire_le', text)}
-            placeholder="YYYY-MM-DD"
-          />
-        </View>
-
-        {/* Bouton enregistrer */}
-        <TouchableOpacity style={styles.saveBtn} onPress={handleSubmit} disabled={saving}>
-          {saving ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <>
-              <Ionicons name="save-outline" size={20} color="#fff" />
-              <Text style={styles.saveBtnText}>Mettre à jour</Text>
-            </>
           )}
-        </TouchableOpacity>
-      </ScrollView>
 
-      {/* Modales */}
-      <SelectModal
-        visible={showTypeModal}
-        options={TYPE_OPTIONS}
-        selected={formData.type}
-        onSelect={(value: string) => {
-          handleChange('type', value);
-          setShowTypeModal(false);
-        }}
-        onClose={() => setShowTypeModal(false)}
-      />
-      <SelectModal
-        visible={showOperationModal}
-        options={OPERATION_OPTIONS}
-        selected={formData.operation}
-        onSelect={(value: string) => {
-          handleChange('operation', value);
-          setShowOperationModal(false);
-        }}
-        onClose={() => setShowOperationModal(false)}
-      />
-      <SelectModal
-        visible={showEtatModal}
-        options={ETAT_OPTIONS}
-        selected={formData.etat}
-        onSelect={(value: string) => {
-          handleChange('etat', value);
-          setShowEtatModal(false);
-        }}
-        onClose={() => setShowEtatModal(false)}
-      />
-      <SelectModal
-        visible={showDeviseModal}
-        options={DEVISE_OPTIONS}
-        selected={formData.devise}
-        onSelect={(value: string) => {
-          handleChange('devise', value);
-          setShowDeviseModal(false);
-        }}
-        onClose={() => setShowDeviseModal(false)}
-      />
-      <SelectModal
-        visible={showStatutModal}
-        options={STATUT_OPTIONS}
-        selected={formData.statut}
-        onSelect={(value: string) => {
-          handleChange('statut', value);
-          setShowStatutModal(false);
-        }}
-        onClose={() => setShowStatutModal(false)}
-      />
+          {/* Nouvelles images */}
+          {formData.new_images.length > 0 && (
+            <View style={styles.imageSection}>
+              <Text style={styles.sectionSubtitle}>
+                {tr(`Nouvelles images (${formData.new_images.length})`, `New images (${formData.new_images.length})`)}
+              </Text>
+              <View style={styles.imageGrid}>
+                {formData.new_images.map((asset, index) => (
+                  <View key={`${asset.uri}-${index}`} style={styles.imageItem}>
+                    <Image source={{ uri: asset.uri }} style={styles.imageThumb} />
+                    <Pressable
+                      style={[styles.imageAction, styles.imageActionDelete]}
+                      onPress={() => removeNewImage(index)}
+                      hitSlop={6}
+                      accessibilityRole="button"
+                      accessibilityLabel={tr('Retirer la photo', 'Remove photo')}
+                    >
+                      <Ionicons name="close-outline" size={15} color="#fff" />
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            </View>
+          )}
+
+          <FormButton
+            title={tr('Ajouter des images', 'Add images')}
+            variant="secondary"
+            icon="cloud-upload-outline"
+            onPress={pickImages}
+            style={styles.ajoutBtn}
+          />
+        </FormSection>
+
+        <FormSection title={tr('Vidéo de présentation (facultatif)', 'Presentation video (optional)')}>
+          {videoPresente ? (
+            <View style={styles.videoPreview}>
+              <Ionicons name="videocam" size={26} color={FORM_COLORS.muted} />
+              <Text style={styles.videoText} numberOfLines={1}>
+                {formData.video
+                  ? tr(
+                    `Nouvelle vidéo: ${formData.video.fileName || 'video'}`,
+                    `New video: ${formData.video.fileName || 'video'}`
+                  )
+                  : tr('Vidéo existante', 'Existing video')}
+              </Text>
+              <Pressable
+                onPress={removeVideo}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={tr('Supprimer la vidéo', 'Delete video')}
+              >
+                <Ionicons name="trash-outline" size={20} color={FORM_COLORS.danger} />
+              </Pressable>
+            </View>
+          ) : (
+            <FormButton
+              title={tr('Ajouter une vidéo', 'Add a video')}
+              variant="secondary"
+              icon="videocam-outline"
+              onPress={pickVideo}
+            />
+          )}
+        </FormSection>
+
+        <FormSection title={tr('Paramètres additionnels', 'Additional settings')} divider={false}>
+          <FormField label={tr('Statut', 'Status')}>
+            <FormSelect
+              value={formData.statut}
+              options={statutOptions}
+              onChange={(value) => handleChange('statut', value)}
+              title={tr('Statut', 'Status')}
+            />
+          </FormField>
+
+          <FormSwitch
+            label={tr('Mettre en vedette', 'Feature this listing')}
+            value={formData.featured}
+            onValueChange={() => toggleCheckbox('featured')}
+          />
+
+          <FormField label={tr("Date d'expiration", 'Expiry date')} hint={tr('Facultatif', 'Optional')}>
+            <FormDateInput
+              value={formData.expire_le || null}
+              onChange={(iso) => handleChange('expire_le', iso || '')}
+              placeholder={tr('JJ/MM/AAAA', 'DD/MM/YYYY')}
+            />
+          </FormField>
+        </FormSection>
+
+        {clavier.espaceClavier}
+      </FormScreen>
     </View>
   );
 }
 
-// Composant modal de sélection
-function SelectModal({
-  visible,
-  options,
-  selected,
-  onSelect,
-  onClose,
-}: {
-  visible: boolean;
-  options: { label: string; value: string }[];
-  selected: string;
-  onSelect: (value: string) => void;
-  onClose: () => void;
-}) {
-  return (
-    <Modal visible={visible} transparent animationType="slide">
-      <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={onClose}>
-        <View style={styles.modalContent}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Sélectionner</Text>
-            <TouchableOpacity onPress={onClose}>
-              <Ionicons name="close" size={24} color="#0f172a" />
-            </TouchableOpacity>
-          </View>
-          <ScrollView>
-            {options.map((opt) => (
-              <TouchableOpacity
-                key={opt.value}
-                style={[styles.modalOption, selected === opt.value && styles.modalOptionSelected]}
-                onPress={() => onSelect(opt.value)}
-              >
-                <Text
-                  style={[
-                    styles.modalOptionText,
-                    selected === opt.value && styles.modalOptionTextSelected,
-                  ]}
-                >
-                  {opt.label}
-                </Text>
-                {selected === opt.value && <Ionicons name="checkmark" size={20} color="#065483" />}
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-      </TouchableOpacity>
-    </Modal>
-  );
-}
-
-// Styles (inchangés)
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f0f4f8' },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  unauthorizedText: { marginTop: 16, fontSize: 16, color: '#dc2626', textAlign: 'center' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 50,
-    paddingBottom: 12,
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
-  },
-  backBtn: { padding: 8 },
-  headerTitle: { fontSize: 18, fontWeight: '700', color: '#0f172a' },
-  scrollContent: { padding: 16, paddingBottom: 100 },
-  field: { marginBottom: 12 },
-  label: { fontSize: 14, fontWeight: '600', color: '#334155', marginBottom: 4 },
-  input: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 15,
-    color: '#0f172a',
-  },
-  inputError: { borderColor: '#dc2626' },
-  textArea: { minHeight: 100, textAlignVertical: 'top' },
-  errorText: { color: '#dc2626', fontSize: 12, marginTop: 4 },
-  row: { flexDirection: 'row' },
-  selectBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  selectText: { fontSize: 15, color: '#0f172a' },
-  checkboxGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 4 },
-  checkboxItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    width: '48%',
-    marginBottom: 8,
-    marginRight: '2%',
-  },
-  checkbox: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: '#cbd5e1',
-    marginRight: 8,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  checkboxChecked: { backgroundColor: '#065483', borderColor: '#065483' },
-  checkboxLabel: { fontSize: 14, color: '#0f172a', marginLeft: 4 },
-  imageSection: { marginTop: 12 },
-  sectionSubtitle: { fontSize: 14, fontWeight: '600', color: '#475569', marginBottom: 8 },
-  imageGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  flex: { flex: 1 },
+  center: { alignItems: 'center', justifyContent: 'center', paddingVertical: 60, paddingHorizontal: 20 },
+  loadingText: { marginTop: 12, color: FORM_COLORS.muted },
+  unauthorizedText: { marginTop: 16, fontSize: 16, color: FORM_COLORS.danger, textAlign: 'center' },
+  errorText: { color: FORM_COLORS.danger, fontSize: 12, marginBottom: 8 },
+  imageSection: { marginBottom: 12 },
+  sectionSubtitle: { fontSize: 13, fontWeight: '600', color: FORM_COLORS.label, marginBottom: 8 },
+  imageGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   imageItem: {
     width: 80,
     height: 80,
-    marginRight: 8,
-    marginBottom: 8,
-    borderRadius: 8,
+    borderRadius: FORM_RADIUS.input,
     overflow: 'hidden',
-    position: 'relative',
+    backgroundColor: FORM_COLORS.chip,
   },
   imageThumb: { width: '100%', height: '100%' },
   imageOverlay: {
@@ -1042,73 +888,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  imageActionDelete: { backgroundColor: '#dc2626' },
-  imageActionUndo: { backgroundColor: '#22c55e' },
-  uploadBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    borderWidth: 1,
-    borderColor: '#065483',
-    borderRadius: 10,
-    borderStyle: 'dashed',
-    marginTop: 8,
-  },
-  uploadBtnText: { color: '#065483', fontWeight: '600', marginLeft: 8 },
+  imageActionDelete: { backgroundColor: FORM_COLORS.danger },
+  imageActionUndo: { backgroundColor: FORM_COLORS.success },
+  ajoutBtn: { marginTop: 4 },
   videoPreview: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#f1f5f9',
-    borderRadius: 10,
-    padding: 12,
-    marginTop: 4,
-  },
-  videoPlaceholder: { flexDirection: 'row', alignItems: 'center' },
-  videoText: { marginLeft: 8, fontSize: 14, color: '#334155' },
-  removeVideoBtn: { padding: 8 },
-  saveBtn: {
-    backgroundColor: '#065483',
-    borderRadius: 12,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 24,
-  },
-  saveBtnText: { color: '#fff', fontWeight: '700', fontSize: 16, marginLeft: 8 },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    backgroundColor: '#fff',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    maxHeight: '60%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
-    paddingBottom: 12,
-    marginBottom: 12,
-  },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: '#0f172a' },
-  modalOption: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: FORM_COLORS.border,
+    borderRadius: FORM_RADIUS.input,
+    backgroundColor: FORM_COLORS.inputBg,
+    paddingHorizontal: 12,
     paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
   },
-  modalOptionSelected: { backgroundColor: '#f0f4f8' },
-  modalOptionText: { fontSize: 16, color: '#0f172a' },
-  modalOptionTextSelected: { fontWeight: '600', color: '#065483' },
+  videoText: { flex: 1, fontSize: 14, color: FORM_COLORS.text },
 });

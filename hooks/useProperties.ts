@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import Toast from 'react-native-toast-message';
+import { trad } from '../i18n';
 import { getResource } from '../services/api';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL;
@@ -141,8 +142,8 @@ export const useProperties = () => {
       console.error('Erreur chargement propriétés:', error);
       Toast.show({
         type: 'error',
-        text1: 'Erreur',
-        text2: 'Impossible de charger les propriétés'
+        text1: trad('Erreur', 'Error'),
+        text2: trad('Impossible de charger les propriétés', 'Unable to load properties')
       });
     } finally {
       setLoading(false);

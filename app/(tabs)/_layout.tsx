@@ -1,3 +1,4 @@
+import { useLangue } from '@/i18n';
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { useEffect, useRef } from 'react';
@@ -8,7 +9,9 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import djbPng from '../../assets/images/djb.png'; // Votre image PNG
+
+// PNG chargé via require (aucune déclaration TypeScript de module « *.png » dans le projet).
+const djbPng = require('../../assets/images/djb.png');
 
 const AnimatedTabIcon = ({
   name,
@@ -89,7 +92,7 @@ const AnimatedTabIcon = ({
         }),
       ]).start();
     }
-  }, [focused, isCenter]);
+  }, [focused, isCenter, scaleValue, translateYValue, rotateValue, glowValue]);
 
   const rotate = rotateValue.interpolate({
     inputRange: [0, 1],
@@ -184,6 +187,8 @@ const AnimatedTabIcon = ({
 };
 
 export default function TabLayout() {
+  const { tr } = useLangue();
+
   return (
     <Tabs
       screenOptions={{
@@ -214,7 +219,7 @@ export default function TabLayout() {
           fontSize: 11,
           fontWeight: '600',
           marginTop: 2,
-          letterSpacing: 0.3,
+          letterSpacing: 0,
         },
         tabBarActiveTintColor: '#065483',
         tabBarInactiveTintColor: '#b0b0b0',
@@ -224,7 +229,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Accueil',
+          title: tr('Accueil', 'Home'),
           tabBarIcon: ({ focused, color }) => (
             <AnimatedTabIcon
               name={focused ? 'home-sharp' : 'home-outline'}
@@ -236,12 +241,18 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="blog"
+        name="artisans"
+        listeners={({ navigation }) => ({
+          tabPress: (e) => {
+            e.preventDefault();
+            navigation.navigate('artisans', { screen: 'index' });
+          },
+        })}
         options={{
-          title: 'Actualités',
+          title: tr('Artisans', 'Artisans'),
           tabBarIcon: ({ focused, color }) => (
             <AnimatedTabIcon
-              name={focused ? 'newspaper-sharp' : 'newspaper-outline'}
+              name={focused ? 'hammer' : 'hammer-outline'}
               focused={focused}
               color={color}
               iconSize={24}
@@ -258,7 +269,7 @@ export default function TabLayout() {
           },
         })}
         options={{
-          title: 'Propriétés',
+          title: tr('Propriétés', 'Properties'),
           tabBarIcon: ({ focused, color }) => (
             <AnimatedTabIcon
               name={focused ? 'search-sharp' : 'search-outline'}
@@ -288,7 +299,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="contact"
         options={{
-          title: 'Contact',
+          title: tr('Contact', 'Contact'),
           tabBarIcon: ({ focused, color }) => (
             <AnimatedTabIcon
               name={focused ? 'mail-sharp' : 'mail-outline'}
@@ -299,6 +310,9 @@ export default function TabLayout() {
           ),
         }}
       />
+
+      {/* Routes accessibles par lien mais absentes de la barre (5 onglets maximum). */}
+      <Tabs.Screen name="blog" options={{ href: null, title: tr('Actualités', 'News') }} />
     </Tabs>
   );
 }

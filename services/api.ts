@@ -1,3 +1,4 @@
+import { langueCourante } from '@/i18n';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
 
@@ -14,8 +15,9 @@ const api: AxiosInstance = axios.create({
   },
 });
 
-// --- Intercepteur de requête : ajoute le token si présent ---
+// --- Intercepteur de requête : ajoute le token si présent et la langue choisie ---
 api.interceptors.request.use(async (config) => {
+  config.headers['Accept-Language'] = langueCourante();
   // Tu peux exclure certaines URLs avec une condition, ex: config.url?.includes('noToken')
   const token = await AsyncStorage.getItem('token');
   if (token) {
@@ -203,7 +205,16 @@ export const postFile = async <T = any>(
     ? url
     : `${API_URL.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`;
 
-  const res = await fetch(urlComplete, { method: 'POST', headers, body: data as any });
+  // Android (OkHttp) rejette un multipart sans aucune partie (« Network request failed ») :
+  // dans ce cas on envoie la requête sans corps, les champs étant déjà dans l'URL.
+  const parties = (data as any)?.getParts?.();
+  const corpsVide = Array.isArray(parties) && parties.length === 0;
+
+  const res = await fetch(urlComplete, {
+    method: 'POST',
+    headers,
+    body: corpsVide ? undefined : (data as any),
+  });
 
   const texte = await res.text();
   let corps: any = null;

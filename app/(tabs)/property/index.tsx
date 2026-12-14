@@ -1,4 +1,6 @@
-import { FILTER_OPTIONS } from '@/constants/filters';
+import { getFilterOptions, libelleOption } from '@/constants/filters';
+import { useFormulaireClavier } from '@/hooks/useFormulaireClavier';
+import { useLangue } from '@/i18n';
 import { getResource } from '@/services/api';
 import { LIBELLE_AGENT_MASQUE, estAgentDjamabizz } from '@/utils/djamabizz';
 import { getStatutIndisponible } from '@/utils/statutPropriete';
@@ -126,24 +128,27 @@ const T = {
 // CONSTANTS
 // ─────────────────────────────────────────────────────────────────────────────
 
+type Traduire = (fr: string, en: string) => string;
+
 const equipmentOptions: Array<{
   key: EquipmentKey;
-  label: string;
+  fr: string;
+  en: string;
   icon: keyof typeof Ionicons.glyphMap;
 }> = [
-  { key: 'meuble',        label: 'Meublé',       icon: 'bed-outline'        },
-  { key: 'climatisation', label: 'Climatisation', icon: 'snow-outline'       },
-  { key: 'parking',       label: 'Parking',       icon: 'car-outline'        },
-  { key: 'jardin',        label: 'Jardin',        icon: 'leaf-outline'       },
-  { key: 'piscine',       label: 'Piscine',       icon: 'water-outline'      },
-  { key: 'ascenseur',     label: 'Ascenseur',     icon: 'arrow-up-outline'   },
+  { key: 'meuble',        fr: 'Meublé',        en: 'Furnished',        icon: 'bed-outline'        },
+  { key: 'climatisation', fr: 'Climatisation', en: 'Air conditioning', icon: 'snow-outline'       },
+  { key: 'parking',       fr: 'Parking',       en: 'Parking',          icon: 'car-outline'        },
+  { key: 'jardin',        fr: 'Jardin',        en: 'Garden',           icon: 'leaf-outline'       },
+  { key: 'piscine',       fr: 'Piscine',       en: 'Swimming pool',    icon: 'water-outline'      },
+  { key: 'ascenseur',     fr: 'Ascenseur',     en: 'Lift',             icon: 'arrow-up-outline'   },
 ];
 
 const operationCategories = [
-  { id: 'all',                  label: 'Tous',       icon: 'apps-outline'     as const },
-  { id: 'vente',                label: 'Achat',      icon: 'home-outline'     as const },
-  { id: 'location',             label: 'Location',   icon: 'calendar-outline' as const },
-  { id: 'location_saisonniere', label: 'Saisonnier', icon: 'sunny-outline'    as const },
+  { id: 'all',                  fr: 'Tous',       en: 'All',            icon: 'apps-outline'     as const },
+  { id: 'vente',                fr: 'Achat',      en: 'Buy',            icon: 'home-outline'     as const },
+  { id: 'location',             fr: 'Location',   en: 'Rent',           icon: 'calendar-outline' as const },
+  { id: 'location_saisonniere', fr: 'Saisonnier', en: 'Holiday rental', icon: 'sunny-outline'    as const },
 ];
 
 const OPERATION_COLOR: Record<string, string> = {
@@ -174,9 +179,9 @@ const defaultFilters: Filters = {
 // HELPERS
 // ─────────────────────────────────────────────────────────────────────────────
 
-const formatPrice = (price?: number, devise = 'GNF') => {
+const formatPrice = (price: number | undefined, devise = 'GNF', locale = 'fr-FR') => {
   if (!price) return 'N/A';
-  return new Intl.NumberFormat('fr-FR').format(price) + ' ' + devise;
+  return new Intl.NumberFormat(locale).format(price) + ' ' + devise;
 };
 
 const getPropertyImage = (property: Property) => {
@@ -187,26 +192,22 @@ const getPropertyImage = (property: Property) => {
   return require('../../../assets/images/default-property.jpg');
 };
 
-const getTypeLabel = (type: string) =>
-  ({ appartement: 'Appartement', maison: 'Maison', terrain: 'Terrain',
-     commerce: 'Commerce', bureau: 'Bureau', entrepot: 'Entrepôt' }[type] ?? type);
+const getOperationLabel = (op: string, tr: Traduire) =>
+  ({ vente: tr('À vendre', 'For sale'), location: tr('À louer', 'For rent'),
+     location_saisonniere: tr('Saisonnier', 'Holiday rental') }[op] ?? op);
 
-const getOperationLabel = (op: string) =>
-  ({ vente: 'À vendre', location: 'À louer',
-     location_saisonniere: 'Saisonnier' }[op] ?? op);
+const getEtatLabel = (e: string, tr: Traduire) =>
+  ({ neuf: tr('Neuf', 'New'), excellent: tr('Excellent', 'Excellent'), bon: tr('Bon état', 'Good condition'),
+     renovation: tr('À rénover', 'Needs renovation'), a_renover: tr('À rénover', 'Needs renovation') }[e] ?? e);
 
-const getEtatLabel = (e: string) =>
-  ({ neuf: 'Neuf', excellent: 'Excellent', bon: 'Bon état',
-     renovation: 'À rénover', a_renover: 'À rénover' }[e] ?? e);
-
-const relativeTime = (dateStr: string) => {
+const relativeTime = (dateStr: string, tr: Traduire) => {
   const d = Math.floor((Date.now() - new Date(dateStr).getTime()) / 86400000);
-  if (d === 0)  return "Aujourd'hui";
-  if (d === 1)  return 'Hier';
-  if (d < 7)    return `il y a ${d}j`;
-  if (d < 30)   return `il y a ${Math.floor(d / 7)}sem`;
-  if (d < 365)  return `il y a ${Math.floor(d / 30)}mois`;
-  return `il y a ${Math.floor(d / 365)}an(s)`;
+  if (d === 0)  return tr("Aujourd'hui", 'Today');
+  if (d === 1)  return tr('Hier', 'Yesterday');
+  if (d < 7)    return tr(`il y a ${d}j`, `${d}d ago`);
+  if (d < 30)   return tr(`il y a ${Math.floor(d / 7)}sem`, `${Math.floor(d / 7)}w ago`);
+  if (d < 365)  return tr(`il y a ${Math.floor(d / 30)}mois`, `${Math.floor(d / 30)}mo ago`);
+  return tr(`il y a ${Math.floor(d / 365)}an(s)`, `${Math.floor(d / 365)}y ago`);
 };
 
 const isNew = (dateStr: string) =>
@@ -265,20 +266,25 @@ const SectionHeader = ({
   title: string;
   subtitle?: string;
   count?: number;
-}) => (
-  <View style={ss.sectionHeader}>
-    <View>
-      <Text style={ss.sectionTitle}>{title}</Text>
-      {subtitle && <Text style={ss.sectionSubtitle}>{subtitle}</Text>}
-    </View>
-    {count !== undefined && (
-      <View style={ss.seeAllBtn}>
-        <Text style={ss.seeAllText}>{count} bien{count > 1 ? 's' : ''}</Text>
-        <Ionicons name="home-outline" size={13} color={T.primary} />
+}) => {
+  const { tr } = useLangue();
+  return (
+    <View style={ss.sectionHeader}>
+      <View>
+        <Text style={ss.sectionTitle}>{title}</Text>
+        {subtitle && <Text style={ss.sectionSubtitle}>{subtitle}</Text>}
       </View>
-    )}
-  </View>
-);
+      {count !== undefined && (
+        <View style={ss.seeAllBtn}>
+          <Text style={ss.seeAllText}>
+            {tr(`${count} bien${count > 1 ? 's' : ''}`, `${count} propert${count > 1 ? 'ies' : 'y'}`)}
+          </Text>
+          <Ionicons name="home-outline" size={13} color={T.primary} />
+        </View>
+      )}
+    </View>
+  );
+};
 
 /** SearchBar – définie en dehors pour éviter la perte de focus */
 const SearchBar = ({
@@ -290,52 +296,55 @@ const SearchBar = ({
   showFavoritesOnly,
   favoritesCount,
   onToggleFavorites,
-}: SearchBarProps) => (
-  <View style={ss.searchBarWrap}>
-    <View style={ss.searchInner}>
-      <Ionicons name="search-outline" size={18} color={T.primary} style={{ marginRight: 8 }} />
-      <TextInput
-        style={ss.searchInput}
-        placeholder="Ville, quartier, type…"
-        placeholderTextColor={T.muted}
-        value={searchValue}
-        onChangeText={onChangeText}
-        returnKeyType="search"
-        blurOnSubmit={false}
-      />
-      {!!searchValue && (
-        <TouchableOpacity onPress={onClear}>
-          <Ionicons name="close-circle" size={18} color={T.muted} />
-        </TouchableOpacity>
-      )}
+}: SearchBarProps) => {
+  const { tr } = useLangue();
+  return (
+    <View style={ss.searchBarWrap}>
+      <View style={ss.searchInner}>
+        <Ionicons name="search-outline" size={18} color={T.primary} style={{ marginRight: 8 }} />
+        <TextInput
+          style={ss.searchInput}
+          placeholder={tr('Ville, quartier, type…', 'City, neighbourhood, type…')}
+          placeholderTextColor={T.muted}
+          value={searchValue}
+          onChangeText={onChangeText}
+          returnKeyType="search"
+          blurOnSubmit={false}
+        />
+        {!!searchValue && (
+          <TouchableOpacity onPress={onClear}>
+            <Ionicons name="close-circle" size={18} color={T.muted} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      <TouchableOpacity style={ss.iconBtn} onPress={onFilterPress}>
+        <Ionicons name="funnel" size={20} color="#fff" />
+        {filterCount > 0 && (
+          <View style={ss.filterBadge}>
+            <Text style={ss.filterBadgeText}>{filterCount}</Text>
+          </View>
+        )}
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={[ss.iconBtnWhite, showFavoritesOnly && ss.iconBtnWhiteActive]}
+        onPress={onToggleFavorites}
+      >
+        <Ionicons
+          name={showFavoritesOnly ? 'heart' : 'heart-outline'}
+          size={20}
+          color={showFavoritesOnly ? T.danger : T.primary}
+        />
+        {favoritesCount > 0 && (
+          <Text style={[ss.favCount, showFavoritesOnly && { color: T.danger }]}>
+            {favoritesCount}
+          </Text>
+        )}
+      </TouchableOpacity>
     </View>
-
-    <TouchableOpacity style={ss.iconBtn} onPress={onFilterPress}>
-      <Ionicons name="funnel" size={20} color="#fff" />
-      {filterCount > 0 && (
-        <View style={ss.filterBadge}>
-          <Text style={ss.filterBadgeText}>{filterCount}</Text>
-        </View>
-      )}
-    </TouchableOpacity>
-
-    <TouchableOpacity
-      style={[ss.iconBtnWhite, showFavoritesOnly && ss.iconBtnWhiteActive]}
-      onPress={onToggleFavorites}
-    >
-      <Ionicons
-        name={showFavoritesOnly ? 'heart' : 'heart-outline'}
-        size={20}
-        color={showFavoritesOnly ? T.danger : T.primary}
-      />
-      {favoritesCount > 0 && (
-        <Text style={[ss.favCount, showFavoritesOnly && { color: T.danger }]}>
-          {favoritesCount}
-        </Text>
-      )}
-    </TouchableOpacity>
-  </View>
-);
+  );
+};
 
 interface SearchBarProps {
   searchValue: string;
@@ -383,12 +392,18 @@ const FiltersModalComponent: React.FC<FiltersModalProps> = ({
   localQuartier,
   setLocalQuartier,
 }) => {
+  const { tr, langue } = useLangue();
+  const options = getFilterOptions(langue);
+
   const Section = ({ title }: { title: string }) => (
     <View style={ss.fSectionHeader}>
       <View style={ss.fSectionBar} />
       <Text style={ss.fSectionLabel}>{title}</Text>
     </View>
   );
+
+  // La fenêtre des filtres remonte au-dessus du clavier.
+  const clavier = useFormulaireClavier(['search', 'prix_min', 'prix_max', 'quartier'], { modal: true });
 
   return (
     <Modal
@@ -397,33 +412,40 @@ const FiltersModalComponent: React.FC<FiltersModalProps> = ({
       transparent
       onRequestClose={onClose}
     >
-      <View style={ss.modalOverlay}>
+      <View style={[ss.modalOverlay, { paddingBottom: clavier.decalageClavier }]}>
         <View style={ss.modalSheet}>
           <View style={ss.modalHandle} />
 
           <View style={ss.modalHeaderRow}>
             <View>
-              <Text style={ss.modalTitle}>Filtres</Text>
+              <Text style={ss.modalTitle}>{tr('Filtres', 'Filters')}</Text>
               {filterCount > 0 && (
-                <Text style={ss.modalSubtitle}>{filterCount} filtre(s) actif(s)</Text>
+                <Text style={ss.modalSubtitle}>
+                  {tr(
+                    `${filterCount} filtre(s) actif(s)`,
+                    `${filterCount} active filter${filterCount > 1 ? 's' : ''}`
+                  )}
+                </Text>
               )}
             </View>
             <TouchableOpacity
               style={ss.modalCloseBtn}
               onPress={onClose}
+              accessibilityLabel={tr('Fermer', 'Close')}
             >
               <Ionicons name="close" size={20} color={T.sub} />
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={{ paddingHorizontal: 20 }} showsVerticalScrollIndicator={false}>
+          <ScrollView {...clavier.propsScrollView} style={{ paddingHorizontal: 20 }} showsVerticalScrollIndicator={false}>
             {/* Search */}
-            <Section title="Recherche rapide" />
+            <Section title={tr('Recherche rapide', 'Quick search')} />
             <View style={ss.fSearchBox}>
               <Ionicons name="search-outline" size={16} color={T.muted} />
               <TextInput
+                {...clavier.champ('search')}
                 style={ss.fSearchInput}
-                placeholder="Titre, ville, quartier…"
+                placeholder={tr('Titre, ville, quartier…', 'Title, city, neighbourhood…')}
                 placeholderTextColor={T.muted}
                 value={tempFilters.search}
                 onChangeText={t => onFilterChange('search', t)}
@@ -431,10 +453,11 @@ const FiltersModalComponent: React.FC<FiltersModalProps> = ({
             </View>
 
             {/* Type */}
-            <Section title="Type de bien" />
+            <Section title={tr('Type de bien', 'Property type')} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false}
               contentContainerStyle={ss.chipRowWrap}>
-              {[{ value: '', label: 'Tous' }, ...(FILTER_OPTIONS.types ?? [])].map(o => (
+              {/* L'option vide de la liste (« Tous les types ») doublait la puce « Tous » (même clé). */}
+              {[{ value: '', label: tr('Tous', 'All') }, ...options.types.filter(o => o.value !== '')].map(o => (
                 <TouchableOpacity
                   key={o.value}
                   style={[ss.fChip, tempFilters.type === o.value && ss.fChipOn]}
@@ -448,9 +471,10 @@ const FiltersModalComponent: React.FC<FiltersModalProps> = ({
             </ScrollView>
 
             {/* Prix */}
-            <Section title="Fourchette de prix (GNF)" />
+            <Section title={tr('Fourchette de prix (GNF)', 'Price range (GNF)')} />
             <View style={ss.priceRow}>
               <TextInput
+                {...clavier.champ('prix_min')}
                 style={ss.priceInput}
                 placeholder="Min"
                 placeholderTextColor={T.muted}
@@ -460,6 +484,7 @@ const FiltersModalComponent: React.FC<FiltersModalProps> = ({
               />
               <View style={ss.priceDash} />
               <TextInput
+                {...clavier.champ('prix_max')}
                 style={ss.priceInput}
                 placeholder="Max"
                 placeholderTextColor={T.muted}
@@ -470,10 +495,10 @@ const FiltersModalComponent: React.FC<FiltersModalProps> = ({
             </View>
 
             {/* Ville */}
-            <Section title="Ville" />
+            <Section title={tr('Ville', 'City')} />
             <ScrollView horizontal showsHorizontalScrollIndicator={false}
               contentContainerStyle={ss.chipRowWrap}>
-              {[{ value: '', label: 'Toutes' }, ...(FILTER_OPTIONS.villes ?? [])].map(o => (
+              {[{ value: '', label: tr('Toutes', 'All') }, ...options.villes.filter(o => o.value !== '')].map(o => (
                 <TouchableOpacity
                   key={o.value}
                   style={[ss.fChip, tempFilters.ville === o.value && ss.fChipOn]}
@@ -487,17 +512,18 @@ const FiltersModalComponent: React.FC<FiltersModalProps> = ({
             </ScrollView>
 
             {/* Quartier */}
-            <Section title="Quartier" />
+            <Section title={tr('Quartier', 'Neighbourhood')} />
             <TextInput
+              {...clavier.champ('quartier')}
               style={ss.fInput}
-              placeholder="Ex: Ratoma, Kipé…"
+              placeholder={tr('Ex: Ratoma, Kipé…', 'E.g. Ratoma, Kipé…')}
               placeholderTextColor={T.muted}
               value={localQuartier}
               onChangeText={setLocalQuartier}
             />
 
             {/* Chambres minimum */}
-            <Section title="Chambres minimum" />
+            <Section title={tr('Chambres minimum', 'Minimum bedrooms')} />
             <View style={ss.chipRowWrap}>
               {['', '1', '2', '3', '4', '5+'].map(n => (
                 <TouchableOpacity
@@ -506,14 +532,14 @@ const FiltersModalComponent: React.FC<FiltersModalProps> = ({
                   onPress={() => onFilterChange('chambres_min', n)}
                 >
                   <Text style={[ss.fChipText, tempFilters.chambres_min === n && ss.fChipTextOn]}>
-                    {n === '' ? 'Tous' : n}
+                    {n === '' ? tr('Tous', 'All') : n}
                   </Text>
                 </TouchableOpacity>
               ))}
             </View>
 
             {/* Équipements */}
-            <Section title="Équipements" />
+            <Section title={tr('Équipements', 'Amenities')} />
             <View style={ss.equipGrid}>
               {equipmentOptions.map(e => {
                 const on = tempFilters[e.key];
@@ -526,7 +552,7 @@ const FiltersModalComponent: React.FC<FiltersModalProps> = ({
                     <View style={[ss.equipIconWrap, on && ss.equipIconWrapOn]}>
                       <Ionicons name={e.icon} size={16} color={on ? '#fff' : T.primary} />
                     </View>
-                    <Text style={[ss.equipLabel, on && ss.equipLabelOn]}>{e.label}</Text>
+                    <Text style={[ss.equipLabel, on && ss.equipLabelOn]}>{tr(e.fr, e.en)}</Text>
                     {on && (
                       <Ionicons
                         name="checkmark-circle"
@@ -541,14 +567,14 @@ const FiltersModalComponent: React.FC<FiltersModalProps> = ({
             </View>
 
             {/* En vedette */}
-            <Section title="Mise en avant" />
+            <Section title={tr('Mise en avant', 'Featured')} />
             <TouchableOpacity
               style={ss.switchRow}
               onPress={() => onFilterChange('featured', !tempFilters.featured)}
             >
               <View style={ss.switchInfo}>
                 <Ionicons name="star" size={16} color="#F59E0B" />
-                <Text style={ss.switchLabel}>Propriétés en vedette uniquement</Text>
+                <Text style={ss.switchLabel}>{tr('Propriétés en vedette uniquement', 'Featured properties only')}</Text>
               </View>
               <View style={[ss.switchTrack, tempFilters.featured && ss.switchTrackOn]}>
                 <View style={[ss.switchThumb, tempFilters.featured && ss.switchThumbOn]} />
@@ -556,9 +582,9 @@ const FiltersModalComponent: React.FC<FiltersModalProps> = ({
             </TouchableOpacity>
 
             {/* Tri */}
-            <Section title="Trier par" />
+            <Section title={tr('Trier par', 'Sort by')} />
             <View style={ss.sortGrid}>
-              {(FILTER_OPTIONS.orderOptions ?? []).map(o => (
+              {options.orderOptions.map(o => (
                 <TouchableOpacity
                   key={o.value}
                   style={[ss.sortChip, tempFilters.order === o.value && ss.sortChipOn]}
@@ -578,10 +604,10 @@ const FiltersModalComponent: React.FC<FiltersModalProps> = ({
           <View style={ss.modalFooter}>
             <TouchableOpacity style={ss.btnReset} onPress={onClearFilters}>
               <Ionicons name="refresh-outline" size={16} color={T.primary} />
-              <Text style={ss.btnResetText}>Réinitialiser</Text>
+              <Text style={ss.btnResetText}>{tr('Réinitialiser', 'Reset')}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={ss.btnApply} onPress={onApplyFilters}>
-              <Text style={ss.btnApplyText}>Voir les résultats</Text>
+              <Text style={ss.btnApplyText}>{tr('Voir les résultats', 'Show results')}</Text>
               <Ionicons name="arrow-forward" size={16} color="#fff" />
             </TouchableOpacity>
           </View>
@@ -608,6 +634,7 @@ function useDebounce<T>(value: T, delay: number): T {
 // ─────────────────────────────────────────────────────────────────────────────
 export default function PropertiesScreen() {
   const params = useLocalSearchParams();
+  const { tr, langue, locale } = useLangue();
 
   const [properties, setProperties]               = useState<Property[]>([]);
   const [loading, setLoading]                     = useState(true);
@@ -827,14 +854,14 @@ export default function PropertiesScreen() {
   // ─────────────────────────────────────────────────────────────────────────
   const PropertyCard = ({ property }: { property: Property }) => {
     const fav = isFav(property.id_propriete);
-    const statutIndispo = getStatutIndisponible(property.statut);
+    const statutIndispo = getStatutIndisponible(property.statut, langue);
     const opColor = statutIndispo?.color ?? OPERATION_COLOR[property.operation] ?? T.primary;
 
     const amenities: Array<{ icon: keyof typeof Ionicons.glyphMap; label: string }> = [];
-    if (property.meuble)        amenities.push({ icon: 'bed-outline',     label: 'Meublé'    });
-    if (property.climatisation) amenities.push({ icon: 'snow-outline',    label: 'Clim'      });
-    if (property.parking)       amenities.push({ icon: 'car-outline',     label: 'Parking'   });
-    if (property.piscine)       amenities.push({ icon: 'water-outline',   label: 'Piscine'   });
+    if (property.meuble)        amenities.push({ icon: 'bed-outline',     label: tr('Meublé', 'Furnished') });
+    if (property.climatisation) amenities.push({ icon: 'snow-outline',    label: tr('Clim', 'A/C')         });
+    if (property.parking)       amenities.push({ icon: 'car-outline',     label: tr('Parking', 'Parking')  });
+    if (property.piscine)       amenities.push({ icon: 'water-outline',   label: tr('Piscine', 'Pool')     });
 
     return (
       <TouchableOpacity
@@ -856,11 +883,11 @@ export default function PropertiesScreen() {
           </View>
 
           <Text style={ss.priceOverlay}>
-            {formatPrice(property.prix, property.devise)}
+            {formatPrice(property.prix, property.devise, locale)}
           </Text>
 
           <View style={[ss.opBadge, { backgroundColor: opColor }]}>
-            <Text style={ss.opBadgeText}>{statutIndispo?.label ?? getOperationLabel(property.operation)}</Text>
+            <Text style={ss.opBadgeText}>{statutIndispo?.label ?? getOperationLabel(property.operation, tr)}</Text>
           </View>
         </View>
 
@@ -884,13 +911,13 @@ export default function PropertiesScreen() {
             {property.chambres > 0 && (
               <View style={ss.statItem}>
                 <Ionicons name="bed" size={12} color={T.primary} />
-                <Text style={ss.statText}>{property.chambres} ch.</Text>
+                <Text style={ss.statText}>{tr(`${property.chambres} ch.`, `${property.chambres} bed`)}</Text>
               </View>
             )}
             {property.salles_de_bain > 0 && (
               <View style={ss.statItem}>
                 <Ionicons name="water" size={12} color={T.primary} />
-                <Text style={ss.statText}>{property.salles_de_bain} sdb</Text>
+                <Text style={ss.statText}>{tr(`${property.salles_de_bain} sdb`, `${property.salles_de_bain} bath`)}</Text>
               </View>
             )}
           </View>
@@ -942,7 +969,7 @@ export default function PropertiesScreen() {
               )
             ) : <View />}
 
-            <Text style={ss.dateText}>{relativeTime(property.date_publication)}</Text>
+            <Text style={ss.dateText}>{relativeTime(property.date_publication, tr)}</Text>
           </View>
         </View>
       </TouchableOpacity>
@@ -973,7 +1000,7 @@ export default function PropertiesScreen() {
               color={active ? '#fff' : T.primary}
             />
             <Text style={[ss.tabText, active && ss.tabTextActive]}>
-              {cat.label}
+              {tr(cat.fr, cat.en)}
             </Text>
           </TouchableOpacity>
         );
@@ -986,12 +1013,12 @@ export default function PropertiesScreen() {
   // ─────────────────────────────────────────────────────────────────────────
   const ActiveFiltersStrip = () => {
     const chips: Array<{ label: string; key: string }> = [];
-    if (filters.type)         chips.push({ key: 'type',         label: getTypeLabel(filters.type) });
+    if (filters.type)         chips.push({ key: 'type',         label: libelleOption('types', filters.type, langue) });
     if (filters.ville)        chips.push({ key: 'ville',        label: filters.ville });
     if (filters.prix_min)     chips.push({ key: 'prix_min',     label: `≥ ${filters.prix_min}` });
     if (filters.prix_max)     chips.push({ key: 'prix_max',     label: `≤ ${filters.prix_max}` });
-    if (filters.chambres_min) chips.push({ key: 'chambres_min', label: `${filters.chambres_min}+ ch.` });
-    equipmentOptions.forEach(e => { if (filters[e.key]) chips.push({ key: e.key, label: e.label }); });
+    if (filters.chambres_min) chips.push({ key: 'chambres_min', label: tr(`${filters.chambres_min}+ ch.`, `${filters.chambres_min}+ bed`) });
+    equipmentOptions.forEach(e => { if (filters[e.key]) chips.push({ key: e.key, label: tr(e.fr, e.en) }); });
     if (!chips.length) return null;
     return (
       <ScrollView
@@ -1017,7 +1044,7 @@ export default function PropertiesScreen() {
           </TouchableOpacity>
         ))}
         <TouchableOpacity onPress={clearFilters}>
-          <Text style={ss.chipClearText}>Tout effacer</Text>
+          <Text style={ss.chipClearText}>{tr('Tout effacer', 'Clear all')}</Text>
         </TouchableOpacity>
       </ScrollView>
     );
@@ -1035,16 +1062,16 @@ export default function PropertiesScreen() {
         <Ionicons name="home-outline" size={44} color={T.primary} />
       </LinearGradient>
       <Text style={ss.emptyTitle}>
-        {showFavoritesOnly ? 'Aucun favori' : 'Aucune propriété'}
+        {showFavoritesOnly ? tr('Aucun favori', 'No favourites') : tr('Aucune propriété', 'No properties')}
       </Text>
       <Text style={ss.emptyMsg}>
         {showFavoritesOnly
-          ? 'Ajoutez des propriétés à vos favoris en appuyant sur ♡'
-          : 'Essayez de modifier vos critères de recherche.'}
+          ? tr('Ajoutez des propriétés à vos favoris en appuyant sur ♡', 'Add properties to your favourites by tapping ♡')
+          : tr('Essayez de modifier vos critères de recherche.', 'Try changing your search criteria.')}
       </Text>
       {!showFavoritesOnly && (
         <TouchableOpacity style={ss.emptyBtn} onPress={clearFilters}>
-          <Text style={ss.emptyBtnText}>Réinitialiser les filtres</Text>
+          <Text style={ss.emptyBtnText}>{tr('Réinitialiser les filtres', 'Reset filters')}</Text>
         </TouchableOpacity>
       )}
     </View>
@@ -1061,22 +1088,25 @@ export default function PropertiesScreen() {
         imageStyle={ss.heroBg}
       >
         <LinearGradient
-          colors={['rgba(6,84,131,0.72)', 'rgba(20,20,40,0.88)']}
+          colors={['rgba(6,84,131,0.72)', 'rgba(4,58,91,0.9)']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={ss.heroOverlay}
         >
           <View style={ss.heroTopRow}>
             <View>
-              <Text style={ss.heroTitle}>Propriétés</Text>
+              <Text style={ss.heroTitle}>{tr('Propriétés', 'Properties')}</Text>
               <Text style={ss.heroSubtitle}>
-                Des centaines de biens d'exception en Guinée
+                {tr('Des centaines de biens d’exception en Guinée', 'Hundreds of outstanding properties in Guinea')}
               </Text>
             </View>
             <View style={ss.heroBadge}>
               <Ionicons name="home-outline" size={14} color="#fff" />
               <Text style={ss.heroBadgeText}>
-                {totalProperties} bien{totalProperties > 1 ? 's' : ''}
+                {tr(
+                  `${totalProperties} bien${totalProperties > 1 ? 's' : ''}`,
+                  `${totalProperties} propert${totalProperties > 1 ? 'ies' : 'y'}`
+                )}
               </Text>
             </View>
           </View>
@@ -1107,7 +1137,7 @@ export default function PropertiesScreen() {
       {loading && properties.length === 0 ? (
         <View style={ss.loaderWrap}>
           <ActivityIndicator size="large" color={T.primary} />
-          <Text style={ss.loaderText}>Chargement…</Text>
+          <Text style={ss.loaderText}>{tr('Chargement…', 'Loading…')}</Text>
         </View>
       ) : (
         <FlatList
@@ -1412,7 +1442,7 @@ const ss = StyleSheet.create({
   favBtn:     { position: 'absolute', top: 8, right: 8 },
   favBtnBg: {
     width: 28, height: 28, borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    backgroundColor: 'rgba(6,84,131,0.55)',
     justifyContent: 'center', alignItems: 'center',
   },
 

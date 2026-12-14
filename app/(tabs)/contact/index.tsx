@@ -1,7 +1,11 @@
+import { useFormHeroScroll } from '@/components/form/FormHero';
 import { useFormulaireClavier } from '@/hooks/useFormulaireClavier';
+import { useLangue } from '@/i18n';
 import { postResource } from '@/services/api';
 import { Ionicons } from '@expo/vector-icons';
+import { useIsFocused } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { StatusBar } from 'expo-status-bar';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -16,24 +20,26 @@ import {
   View,
 } from 'react-native';
 
-const CONTACT_INFO = [
+type Tr = (fr: string, en: string) => string;
+
+const contactInfo = (tr: Tr) => [
   {
     icon: 'location-sharp',
-    label: 'Adresse',
-    value: 'Nongo, bureau AgPDP\nConakry, Guinée',
+    label: tr('Adresse', 'Address'),
+    value: tr('Nongo, bureau AgPDP\nConakry, Guinée', 'Nongo, AgPDP office\nConakry, Guinea'),
     color: '#065483',
     bg: '#e0edf8',
   },
   {
     icon: 'mail',
-    label: 'Email',
+    label: tr('Email', 'Email'),
     value: 'contact@shopimmobilier.com',
     color: '#EC9107',
     bg: '#FEF3C7',
   },
 ];
 
-const CONTACT_METHODS = [
+const contactMethods = (tr: Tr) => [
   {
     icon: 'logo-whatsapp',
     label: 'WhatsApp',
@@ -44,7 +50,7 @@ const CONTACT_METHODS = [
   },
   {
     icon: 'mail',
-    label: 'Email direct',
+    label: tr('Email direct', 'Direct email'),
     value: 'contact@shopimmobilier.com',
     color: '#fff',
     bg: '#065483',
@@ -52,26 +58,33 @@ const CONTACT_METHODS = [
   },
 ];
 
-const FIELDS = [
-  { key: 'nom', label: 'Nom complet', placeholder: 'Votre nom et prénom', icon: 'person-outline', keyboard: 'default', required: true },
-  { key: 'email', label: 'Adresse email', placeholder: 'votre@email.com', icon: 'mail-outline', keyboard: 'email-address', required: true },
-  { key: 'telephone', label: 'Téléphone', placeholder: '+224 60 00 00 00', icon: 'call-outline', keyboard: 'phone-pad', required: false },
-  { key: 'sujet', label: 'Sujet', placeholder: 'Objet de votre message', icon: 'chatbubble-outline', keyboard: 'default', required: true },
+const fields = (tr: Tr) => [
+  { key: 'nom', label: tr('Nom complet', 'Full name'), placeholder: tr('Votre nom et prénom', 'Your first and last name'), icon: 'person-outline', keyboard: 'default', required: true },
+  { key: 'email', label: tr('Adresse email', 'Email address'), placeholder: tr('votre@email.com', 'your@email.com'), icon: 'mail-outline', keyboard: 'email-address', required: true },
+  { key: 'telephone', label: tr('Téléphone', 'Phone'), placeholder: '+224 60 00 00 00', icon: 'call-outline', keyboard: 'phone-pad', required: false },
+  { key: 'sujet', label: tr('Sujet', 'Subject'), placeholder: tr('Objet de votre message', 'Subject of your message'), icon: 'chatbubble-outline', keyboard: 'default', required: true },
 ];
 
 export default function ContactScreen() {
+  const { tr } = useLangue();
+  const CONTACT_INFO = contactInfo(tr);
+  const CONTACT_METHODS = contactMethods(tr);
+  const FIELDS = fields(tr);
   const [form, setForm] = useState({ nom: '', email: '', telephone: '', sujet: '', message: '' });
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [focused, setFocused] = useState<string | null>(null);
   // Remontée du champ au-dessus du clavier + « Entrée » = champ suivant.
   const clavier = useFormulaireClavier(['nom', 'email', 'telephone', 'sujet', 'message']);
+  // Barre d'état blanche sur le bandeau photo, sur fond bleu une fois le bandeau passé.
+  const actif = useIsFocused();
+  const barreEtat = useFormHeroScroll();
 
   const set = (k: string, v: string) => setForm(p => ({ ...p, [k]: v }));
 
   const handleSubmit = async () => {
     if (!form.nom || !form.email || !form.sujet || !form.message) {
-      Alert.alert('Champs requis', 'Veuillez remplir tous les champs marqués *.');
+      Alert.alert(tr('Champs requis', 'Required fields'), tr('Veuillez remplir tous les champs marqués *.', 'Please fill in all fields marked *.'));
       return;
     }
     setLoading(true);
@@ -83,178 +96,195 @@ export default function ContactScreen() {
         setTimeout(() => setSubmitted(false), 5000);
       }
     } catch {
-      Alert.alert('Erreur', 'Une erreur est survenue. Réessayez plus tard.');
+      Alert.alert(tr('Erreur', 'Error'), tr('Une erreur est survenue. Réessayez plus tard.', 'Something went wrong. Please try again later.'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <ScrollView {...clavier.propsScrollView} style={s.container} showsVerticalScrollIndicator={false}>
-
-      {/* ── Hero ── */}
-      <ImageBackground
-        source={require('../../../assets/images/3mg.jpg')}
-        style={s.hero}
-        imageStyle={s.heroImg}
+    <View style={s.container}>
+      {actif && <StatusBar style="light" />}
+      <ScrollView
+        {...clavier.propsScrollView}
+        onScroll={(e) => {
+          barreEtat.onScroll(e);
+          clavier.propsScrollView.onScroll(e);
+        }}
+        style={s.container}
+        showsVerticalScrollIndicator={false}
       >
-        <LinearGradient
-          colors={['rgba(6,84,131,0.58)', 'rgba(10,20,40,0.68)']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={s.heroOverlay}
+
+        {/* ── Hero ── */}
+        <ImageBackground
+          source={require('../../../assets/images/3mg.jpg')}
+          style={s.hero}
+          imageStyle={s.heroImg}
+          onLayout={barreEtat.onHeroLayout}
         >
-          <Text style={s.heroTitle}>Contactez-nous</Text>
-          <Text style={s.heroSubtitle}>Notre équipe est disponible 24h/24 et 7j/7 pour vous accompagner.</Text>
-        </LinearGradient>
-      </ImageBackground>
+          <LinearGradient
+            colors={['rgba(6,84,131,0.58)', 'rgba(10,20,40,0.68)']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={s.heroOverlay}
+          >
+            <Text style={s.heroTitle}>{tr('Contactez-nous', 'Contact us')}</Text>
+            <Text style={s.heroSubtitle}>{tr('Notre équipe est disponible 24h/24 et 7j/7 pour vous accompagner.', 'Our team is available 24/7 to support you.')}</Text>
+          </LinearGradient>
+        </ImageBackground>
 
-      {/* ── Info cards (floating) ── */}
-      <View style={s.infoRow}>
-        {CONTACT_INFO.map((info, i) => (
-          <View key={i} style={s.infoCard}>
-            <View style={[s.infoIconBox, { backgroundColor: info.bg }]}>
-              <Ionicons name={info.icon as any} size={22} color={info.color} />
-            </View>
-            <Text style={s.infoLabel}>{info.label}</Text>
-            <Text style={s.infoValue}>{info.value}</Text>
-          </View>
-        ))}
-      </View>
-
-      {/* ── Direct contact methods ── */}
-      <View style={s.section}>
-        <View style={s.sectionHeader}>
-          <Text style={s.sectionTitle}>Contact direct</Text>
-          <Text style={s.sectionSub}>Réponse instantanée</Text>
-        </View>
-        <View style={s.methodsRow}>
-          {CONTACT_METHODS.map((m, i) => (
-            <TouchableOpacity
-              key={i}
-              style={[s.methodCard, { backgroundColor: m.bg }]}
-              onPress={m.onPress}
-              activeOpacity={0.85}
-            >
-              <View style={s.methodIconBox}>
-                <Ionicons name={m.icon as any} size={28} color={m.color} />
+        {/* ── Info cards (floating) ── */}
+        <View style={s.infoRow}>
+          {CONTACT_INFO.map((info, i) => (
+            <View key={i} style={s.infoCard}>
+              <View style={[s.infoIconBox, { backgroundColor: info.bg }]}>
+                <Ionicons name={info.icon as any} size={22} color={info.color} />
               </View>
-              <Text style={[s.methodLabel, { color: m.color }]}>{m.label}</Text>
-            </TouchableOpacity>
+              <Text style={s.infoLabel}>{info.label}</Text>
+              <Text style={s.infoValue}>{info.value}</Text>
+            </View>
           ))}
         </View>
-      </View>
 
-      {/* ── Contact Form ── */}
-      <View style={s.formBox}>
-        <View style={s.sectionHeader}>
-          <Text style={s.sectionTitle}>Envoyez un message</Text>
-          <Text style={s.sectionSub}>Nous répondons sous 24h</Text>
+        {/* ── Direct contact methods ── */}
+        <View style={s.section}>
+          <View style={s.sectionHeader}>
+            <Text style={s.sectionTitle}>{tr('Contact direct', 'Direct contact')}</Text>
+            <Text style={s.sectionSub}>{tr('Réponse instantanée', 'Instant reply')}</Text>
+          </View>
+          <View style={s.methodsRow}>
+            {CONTACT_METHODS.map((m, i) => (
+              <TouchableOpacity
+                key={i}
+                style={[s.methodCard, { backgroundColor: m.bg }]}
+                onPress={m.onPress}
+                activeOpacity={0.85}
+              >
+                <View style={s.methodIconBox}>
+                  <Ionicons name={m.icon as any} size={28} color={m.color} />
+                </View>
+                <Text style={[s.methodLabel, { color: m.color }]}>{m.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
         </View>
 
-        {FIELDS.map(f => (
-          <View key={f.key} style={s.fieldGroup}>
-            <Text style={s.fieldLabel}>
-              {f.label}{f.required && <Text style={s.required}> *</Text>}
-            </Text>
-            <View style={[s.inputWrap, focused === f.key && s.inputWrapFocused]}>
-              <Ionicons name={f.icon as any} size={18} color={focused === f.key ? '#065483' : '#94a3b8'} />
+        {/* ── Contact Form ── */}
+        <View style={s.formBox}>
+          <View style={s.sectionHeader}>
+            <Text style={s.sectionTitle}>{tr('Envoyez un message', 'Send us a message')}</Text>
+            <Text style={s.sectionSub}>{tr('Nous répondons sous 24h', 'We reply within 24 hours')}</Text>
+          </View>
+
+          {FIELDS.map(f => (
+            <View key={f.key} style={s.fieldGroup}>
+              <Text style={s.fieldLabel}>
+                {f.label}{f.required && <Text style={s.required}> *</Text>}
+              </Text>
+              <View style={[s.inputWrap, focused === f.key && s.inputWrapFocused]}>
+                <Ionicons name={f.icon as any} size={18} color={focused === f.key ? '#065483' : '#94a3b8'} />
+                <TextInput
+                  {...clavier.champ(f.key as 'nom' | 'email' | 'telephone' | 'sujet', {
+                    keyboardType: f.keyboard as any,
+                    onFocus: () => setFocused(f.key),
+                  })}
+                  style={s.input}
+                  placeholder={f.placeholder}
+                  placeholderTextColor="#94a3b8"
+                  autoCapitalize="none"
+                  value={(form as any)[f.key]}
+                  onChangeText={v => set(f.key, v)}
+                  onBlur={() => setFocused(null)}
+                />
+              </View>
+            </View>
+          ))}
+
+          {/* Message textarea */}
+          <View style={s.fieldGroup}>
+            <Text style={s.fieldLabel}>Message<Text style={s.required}> *</Text></Text>
+            <View style={[s.inputWrap, s.textAreaWrap, focused === 'message' && s.inputWrapFocused]}>
+              <Ionicons
+                name="document-text-outline"
+                size={18}
+                color={focused === 'message' ? '#065483' : '#94a3b8'}
+                style={{ marginTop: 2 }}
+              />
               <TextInput
-                {...clavier.champ(f.key as 'nom' | 'email' | 'telephone' | 'sujet', {
-                  keyboardType: f.keyboard as any,
-                  onFocus: () => setFocused(f.key),
+                {...clavier.champ('message', {
+                  multiligne: true,
+                  onFocus: () => setFocused('message'),
                 })}
-                style={s.input}
-                placeholder={f.placeholder}
+                style={[s.input, s.textArea]}
+                placeholder={tr('Décrivez votre demande en détail…', 'Describe your request in detail…')}
                 placeholderTextColor="#94a3b8"
-                autoCapitalize="none"
-                value={(form as any)[f.key]}
-                onChangeText={v => set(f.key, v)}
+                numberOfLines={5}
+                textAlignVertical="top"
+                value={form.message}
+                onChangeText={v => set('message', v)}
                 onBlur={() => setFocused(null)}
               />
             </View>
           </View>
-        ))}
 
-        {/* Message textarea */}
-        <View style={s.fieldGroup}>
-          <Text style={s.fieldLabel}>Message<Text style={s.required}> *</Text></Text>
-          <View style={[s.inputWrap, s.textAreaWrap, focused === 'message' && s.inputWrapFocused]}>
-            <Ionicons
-              name="document-text-outline"
-              size={18}
-              color={focused === 'message' ? '#065483' : '#94a3b8'}
-              style={{ marginTop: 2 }}
-            />
-            <TextInput
-              {...clavier.champ('message', {
-                multiligne: true,
-                onFocus: () => setFocused('message'),
-              })}
-              style={[s.input, s.textArea]}
-              placeholder="Décrivez votre demande en détail…"
-              placeholderTextColor="#94a3b8"
-              numberOfLines={5}
-              textAlignVertical="top"
-              value={form.message}
-              onChangeText={v => set('message', v)}
-              onBlur={() => setFocused(null)}
-            />
+          {/* Success state */}
+          {submitted && (
+            <View style={s.successBox}>
+              <View style={s.successIconBox}>
+                <Ionicons name="checkmark-circle" size={28} color="#16a34a" />
+              </View>
+              <View>
+                <Text style={s.successTitle}>{tr('Message envoyé ✓', 'Message sent ✓')}</Text>
+                <Text style={s.successText}>{tr('Nous vous répondrons très bientôt.', 'We will get back to you very soon.')}</Text>
+              </View>
+            </View>
+          )}
+
+          <TouchableOpacity style={s.submitBtn} onPress={handleSubmit} disabled={loading} activeOpacity={0.85}>
+            {loading
+              ? <ActivityIndicator color="#fff" />
+              : <>
+                  <Ionicons name="send" size={18} color="#fff" />
+                  <Text style={s.submitBtnText}>{tr('Envoyer le message', 'Send message')}</Text>
+                </>
+            }
+          </TouchableOpacity>
+        </View>
+
+        {/* ── Support banner ── */}
+        <LinearGradient
+          colors={['#065483', '#0a4f7a']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={s.supportBanner}
+        >
+          <View style={s.supportLeft}>
+            <Text style={s.supportTitle}>{tr('🛡 Support Premium', '🛡 Premium support')}</Text>
+            <Text style={s.supportText}>
+              {tr(
+                'Disponible 24h/24 et 7j/7, notre équipe d\'experts immobiliers est à votre écoute pour tous vos projets.',
+                'Available 24/7, our team of real estate experts is here to help with all your projects.',
+              )}
+            </Text>
           </View>
-        </View>
-
-        {/* Success state */}
-        {submitted && (
-          <View style={s.successBox}>
-            <View style={s.successIconBox}>
-              <Ionicons name="checkmark-circle" size={28} color="#16a34a" />
-            </View>
-            <View>
-              <Text style={s.successTitle}>Message envoyé ✓</Text>
-              <Text style={s.successText}>Nous vous répondrons très bientôt.</Text>
-            </View>
+          <View style={s.supportStats}>
+            {[
+              { val: '< 2h', label: tr('Délai réponse', 'Response time') },
+              { val: '98%', label: tr('Satisfaction', 'Satisfaction') },
+            ].map((st, i) => (
+              <View key={i} style={s.supportStat}>
+                <Text style={s.supportStatVal}>{st.val}</Text>
+                <Text style={s.supportStatLabel}>{st.label}</Text>
+              </View>
+            ))}
           </View>
-        )}
+        </LinearGradient>
 
-        <TouchableOpacity style={s.submitBtn} onPress={handleSubmit} disabled={loading} activeOpacity={0.85}>
-          {loading
-            ? <ActivityIndicator color="#fff" />
-            : <>
-                <Ionicons name="send" size={18} color="#fff" />
-                <Text style={s.submitBtnText}>Envoyer le message</Text>
-              </>
-          }
-        </TouchableOpacity>
-      </View>
-
-      {/* ── Support banner ── */}
-      <LinearGradient
-        colors={['#065483', '#0a4f7a']}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={s.supportBanner}
-      >
-        <View style={s.supportLeft}>
-          <Text style={s.supportTitle}>🛡 Support Premium</Text>
-          <Text style={s.supportText}>
-            Disponible 24h/24 et 7j/7, notre équipe d'experts immobiliers est à votre écoute pour tous vos projets.
-          </Text>
-        </View>
-        <View style={s.supportStats}>
-          {[
-            { val: '< 2h', label: 'Délai réponse' },
-            { val: '98%', label: 'Satisfaction' },
-          ].map((st, i) => (
-            <View key={i} style={s.supportStat}>
-              <Text style={s.supportStatVal}>{st.val}</Text>
-              <Text style={s.supportStatLabel}>{st.label}</Text>
-            </View>
-          ))}
-        </View>
-      </LinearGradient>
-
-      <View style={{ height: 100 }} />
-    </ScrollView>
+        <View style={{ height: 100 }} />
+        {clavier.espaceClavier}
+      </ScrollView>
+      {barreEtat.fondBarreEtat}
+    </View>
   );
 }
 

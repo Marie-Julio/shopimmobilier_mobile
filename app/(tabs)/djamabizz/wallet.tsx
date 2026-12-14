@@ -1,31 +1,44 @@
-import useDjamabizzGuard from '@/hooks/useDjamabizzGuard';
+import {
+  FormAlert,
+  FormButton,
+  FormChips,
+  FormField,
+  FormFooter,
+  FormInput,
+  FormScreen,
+  FormSection,
+} from '@/components/form';
+import useDjamabizzGuard, { useEspaceOngletsDjamabizz } from '@/hooks/useDjamabizzGuard';
+import { useFormulaireClavier } from '@/hooks/useFormulaireClavier';
+import { useLangue } from '@/i18n';
 import { getResource, postResource } from '@/services/api';
 import { showAlert } from '@/utils/alert';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { jwtDecode } from 'jwt-decode';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   FlatList,
-  Modal,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 
-const formatMontant = (m: number) => new Intl.NumberFormat('fr-FR').format(Math.round(m || 0));
+type Tr = (fr: string, en: string) => string;
 
-const OPERATEURS = [
+const formatMontant = (m: number, locale = 'fr-FR') => new Intl.NumberFormat(locale).format(Math.round(m || 0));
+
+// Les valeurs sont envoyées telles quelles à l'API : seuls les libellés sont traduits.
+const operateurs = (tr: Tr) => [
   { value: 'orange_money', label: 'Orange Money' },
   { value: 'mtn_momo', label: 'MTN MoMo' },
   { value: 'moov_money', label: 'Moov Money' },
-  { value: 'autre', label: 'Autre' },
+  { value: 'autre', label: tr('Autre', 'Other') },
 ];
 
 export default function Wallet() {
@@ -35,6 +48,8 @@ export default function Wallet() {
   useDjamabizzGuard();
 
   const router = useRouter();
+  const { tr, locale } = useLangue();
+  const onglets = useEspaceOngletsDjamabizz();
   const [idAgent, setIdAgent] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -43,11 +58,32 @@ export default function Wallet() {
   const [gains, setGains] = useState<any[]>([]);
   const [retraits, setRetraits] = useState<any[]>([]);
 
+  // Formulaire de demande de retrait, affiché en plein écran par-dessus le portefeuille.
   const [showModal, setShowModal] = useState(false);
   const [montant, setMontant] = useState('');
   const [operateur, setOperateur] = useState('orange_money');
   const [numero, setNumero] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  // Le champ actif du formulaire de retrait remonte au-dessus du clavier.
+  const clavier = useFormulaireClavier(['montant', 'numero']);
+
+  // Montants au format de la langue choisie (1 500 000 / 1,500,000).
+  const fmt = (m: number) => formatMontant(m, locale);
+  const listeOperateurs = operateurs(tr);
+  const libelleOperateur = (valeur: string) => listeOperateurs.find((o) => o.value === valeur)?.label ?? valeur;
+
+  // Bouton « retour » d'Android : referme le formulaire de retrait.
+  useFocusEffect(
+    useCallback(() => {
+      if (!showModal) return undefined;
+      const abonnement = BackHandler.addEventListener('hardwareBackPress', () => {
+        setShowModal(false);
+        return true;
+      });
+      return () => abonnement.remove();
+    }, [showModal])
+  );
 
   const init = async () => {
     try {
@@ -99,8 +135,11 @@ export default function Wallet() {
   const ouvrirDemande = () => {
     if (!wallet?.peut_retirer) {
       showAlert(
-        'Solde insuffisant',
-        `Vous devez avoir au moins ${formatMontant(wallet?.montant_min_retrait)} ${wallet?.devise} pour demander un retrait.`
+        tr('Solde insuffisant', 'Insufficient balance'),
+        tr(
+          `Vous devez avoir au moins ${fmt(wallet?.montant_min_retrait)} ${wallet?.devise} pour demander un retrait.`,
+          `You need at least ${fmt(wallet?.montant_min_retrait)} ${wallet?.devise} to request a withdrawal.`
+        )
       );
       return;
     }
@@ -111,11 +150,14 @@ export default function Wallet() {
   const soumettreDemande = async () => {
     const montantNum = parseFloat(montant);
     if (!montantNum || montantNum <= 0) {
-      showAlert('Montant invalide', 'Merci de saisir un montant valide.');
+      showAlert(tr('Montant invalide', 'Invalid amount'), tr('Merci de saisir un montant valide.', 'Please enter a valid amount.'));
       return;
     }
     if (!numero) {
-      showAlert('Numéro requis', 'Merci de renseigner votre numéro mobile money.');
+      showAlert(
+        tr('Numéro requis', 'Number required'),
+        tr('Merci de renseigner votre numéro mobile money.', 'Please enter your mobile money number.')
+      );
       return;
     }
     setSubmitting(true);
@@ -127,175 +169,229 @@ export default function Wallet() {
         numero_mobile_money: numero,
       });
       if (res?.data?.error === 0) {
-        showAlert('Demande envoyée', 'Votre demande de retrait est en attente de validation.');
+        showAlert(
+          tr('Demande envoyée', 'Request sent'),
+          tr('Votre demande de retrait est en attente de validation.', 'Your withdrawal request is awaiting approval.')
+        );
         setShowModal(false);
         if (idAgent) fetchAll(idAgent);
       } else {
-        showAlert('Erreur', res?.data?.message || "Impossible d'envoyer la demande.");
+        showAlert(tr('Erreur', 'Error'), res?.data?.message || tr("Impossible d'envoyer la demande.", 'Unable to send the request.'));
       }
     } catch (error: any) {
-      showAlert('Erreur', error?.response?.data?.message || "Impossible d'envoyer la demande.");
+      showAlert(
+        tr('Erreur', 'Error'),
+        error?.response?.data?.message || tr("Impossible d'envoyer la demande.", 'Unable to send the request.')
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading) {
+  // ── Formulaire de demande de retrait ─────────────────────────────────────
+  if (showModal) {
     return (
-      <View style={s.center}>
-        <ActivityIndicator size="large" color="#065483" />
-        <Text style={{ marginTop: 12, color: '#64748b' }}>Chargement du portefeuille...</Text>
+      <View style={{ flex: 1 }} onLayout={onglets.onLayout}>
+        <FormScreen
+          title={tr('Demande de retrait', 'Withdrawal request')}
+          subtitle={wallet ? tr(`Solde disponible : ${fmt(wallet.solde)} ${wallet.devise}`, `Available balance: ${fmt(wallet.solde)} ${wallet.devise}`) : undefined}
+          leftIcon="close"
+          onLeftPress={() => setShowModal(false)}
+          variant="espace"
+          scrollViewProps={clavier.propsScrollView}
+          footer={
+            <>
+              <FormFooter>
+                <FormButton
+                  title={tr('Annuler', 'Cancel')}
+                  variant="secondary"
+                  onPress={() => setShowModal(false)}
+                  disabled={submitting}
+                  style={{ flex: 1 }}
+                />
+                <FormButton
+                  title={tr('Envoyer la demande', 'Send request')}
+                  icon="cash-outline"
+                  onPress={soumettreDemande}
+                  loading={submitting}
+                  style={{ flex: 1.6 }}
+                />
+              </FormFooter>
+              <View style={{ height: onglets.espaceBas }} />
+            </>
+          }
+        >
+          <FormSection title={tr('Montant', 'Amount')}>
+            <FormField label={tr(`Montant (${wallet?.devise})`, `Amount (${wallet?.devise})`)}>
+              <FormInput
+                {...clavier.champ('montant')}
+                keyboardType="numeric"
+                value={montant}
+                onChangeText={setMontant}
+                placeholder={tr('Montant à retirer', 'Amount to withdraw')}
+                suffix={wallet?.devise}
+              />
+            </FormField>
+          </FormSection>
+
+          <FormSection title="Mobile money" divider={false}>
+            <FormField label={tr('Opérateur mobile money', 'Mobile money operator')}>
+              <FormChips options={listeOperateurs} values={[operateur]} onToggle={setOperateur} />
+            </FormField>
+
+            <FormField label={tr('Numéro mobile money', 'Mobile money number')}>
+              <FormInput
+                {...clavier.champ('numero')}
+                keyboardType="phone-pad"
+                value={numero}
+                onChangeText={setNumero}
+                placeholder={tr('ex : 620 00 00 00', 'e.g. 620 00 00 00')}
+                leftIcon="call-outline"
+              />
+            </FormField>
+          </FormSection>
+
+          {wallet && (
+            <FormAlert
+              type="info"
+              message={tr(
+                `Retrait possible à partir de ${fmt(wallet.montant_min_retrait)} ${wallet.devise} (frais : ${fmt(wallet.frais_retrait)} ${wallet.devise}).`,
+                `Withdrawals available from ${fmt(wallet.montant_min_retrait)} ${wallet.devise} (fee: ${fmt(wallet.frais_retrait)} ${wallet.devise}).`
+              )}
+            />
+          )}
+
+          {clavier.espaceClavier}
+        </FormScreen>
       </View>
     );
   }
 
+  // En-tête bleu de FormScreen (comme le reste de l'app), contenu sur le fond bleu clair de l'espace.
   return (
-    <View style={s.container}>
-      <View style={s.header}>
-        <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-          <Ionicons name="chevron-back" size={24} color="#0f172a" />
-        </TouchableOpacity>
-        <Text style={s.headerTitle}>Mon portefeuille</Text>
-        <View style={{ width: 24 }} />
-      </View>
-
-      <ScrollView
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        contentContainerStyle={{ paddingBottom: 40 }}
+    <View style={{ flex: 1 }} onLayout={onglets.onLayout}>
+      <FormScreen
+        title={tr('Mon portefeuille', 'My wallet')}
+        leftIcon="back"
+        fallbackHref="/djamabizz/dashboard"
+        variant="espace"
+        refreshControl={loading ? undefined : <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        contentStyle={s.contenu}
       >
-        <View style={s.balanceCard}>
-          <Text style={s.balanceLabel}>Solde disponible</Text>
-          <Text style={s.balanceAmount}>
-            {wallet ? `${formatMontant(wallet.solde)} ${wallet.devise}` : '-'}
-          </Text>
-          <View style={s.balanceRow}>
-            <View style={s.balanceCol}>
-              <Text style={s.balanceColLabel}>Total gagné</Text>
-              <Text style={s.balanceColValue}>{wallet ? formatMontant(wallet.total_gagne) : '-'}</Text>
-            </View>
-            <View style={s.balanceCol}>
-              <Text style={s.balanceColLabel}>Déjà retiré</Text>
-              <Text style={s.balanceColValue}>{wallet ? formatMontant(wallet.total_retire) : '-'}</Text>
-            </View>
+        {loading ? (
+          <View style={s.center}>
+            <ActivityIndicator size="large" color="#065483" />
+            <Text style={{ marginTop: 12, color: '#64748b' }}>{tr('Chargement du portefeuille...', 'Loading wallet...')}</Text>
           </View>
-
-          <TouchableOpacity style={s.withdrawBtn} onPress={ouvrirDemande}>
-            <Ionicons name="cash-outline" size={18} color="#065483" />
-            <Text style={s.withdrawBtnText}>Demander un retrait</Text>
-          </TouchableOpacity>
-
-          {wallet && (
-            <Text style={s.helperText}>
-              Retrait possible à partir de {formatMontant(wallet.montant_min_retrait)} {wallet.devise}
-              {' '}(frais : {formatMontant(wallet.frais_retrait)} {wallet.devise}) — vous gagnez{' '}
-              {formatMontant(wallet.gain_par_propriete)} {wallet.devise} par bien validé, crédité en fin de mois.
-            </Text>
-          )}
-        </View>
-
-        <Text style={s.sectionTitle}>Mes demandes de retrait</Text>
-        {retraits.length === 0 ? (
-          <Text style={s.emptyText}>Aucune demande de retrait pour l'instant.</Text>
         ) : (
-          <FlatList
-            data={retraits}
-            keyExtractor={(item) => String(item.id)}
-            scrollEnabled={false}
-            renderItem={({ item }) => (
-              <View style={s.rowCard}>
-                <View>
-                  <Text style={s.rowTitle}>{formatMontant(item.montant_net)} {wallet?.devise}</Text>
-                  <Text style={s.rowSub}>{item.operateur_mobile_money} · {item.numero_mobile_money}</Text>
+          <>
+            <View style={s.balanceCard}>
+              <Text style={s.balanceLabel}>{tr('Solde disponible', 'Available balance')}</Text>
+              <Text style={s.balanceAmount}>
+                {wallet ? `${fmt(wallet.solde)} ${wallet.devise}` : '-'}
+              </Text>
+              <View style={s.balanceRow}>
+                <View style={s.balanceCol}>
+                  <Text style={s.balanceColLabel}>{tr('Total gagné', 'Total earned')}</Text>
+                  <Text style={s.balanceColValue}>{wallet ? fmt(wallet.total_gagne) : '-'}</Text>
                 </View>
-                <View style={[s.badge, badgeStyle(item.statut)]}>
-                  <Text style={s.badgeText}>{statutLabel(item.statut)}</Text>
+                <View style={s.balanceCol}>
+                  <Text style={s.balanceColLabel}>{tr('Déjà retiré', 'Already withdrawn')}</Text>
+                  <Text style={s.balanceColValue}>{wallet ? fmt(wallet.total_retire) : '-'}</Text>
                 </View>
               </View>
-            )}
-          />
-        )}
 
-        <Text style={s.sectionTitle}>Historique de mes gains</Text>
-        {gains.length === 0 ? (
-          <Text style={s.emptyText}>Aucun gain pour l'instant. Publiez des biens pour commencer à gagner !</Text>
-        ) : (
-          <FlatList
-            data={gains}
-            keyExtractor={(item) => String(item.id)}
-            scrollEnabled={false}
-            renderItem={({ item }) => (
-              <View style={s.rowCard}>
-                <View style={{ flexShrink: 1 }}>
-                  <Text style={s.rowTitle} numberOfLines={1}>{item.propriete?.titre || 'Bien publié'}</Text>
-                  <Text style={s.rowSub}>{item.propriete?.reference}</Text>
-                </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={s.rowTitle}>+{formatMontant(item.montant)}</Text>
-                  <View style={[s.badge, item.statut === 'credite' ? badgeStyle('paye') : badgeStyle('en_attente')]}>
-                    <Text style={s.badgeText}>{item.statut === 'credite' ? 'Crédité' : 'En attente'}</Text>
+              <TouchableOpacity style={s.withdrawBtn} onPress={ouvrirDemande}>
+                <Ionicons name="cash-outline" size={18} color="#065483" />
+                <Text style={s.withdrawBtnText}>{tr('Demander un retrait', 'Request a withdrawal')}</Text>
+              </TouchableOpacity>
+
+              {wallet && (
+                <Text style={s.helperText}>
+                  {tr(
+                    `Retrait possible à partir de ${fmt(wallet.montant_min_retrait)} ${wallet.devise} (frais : ${fmt(wallet.frais_retrait)} ${wallet.devise}). Les récompenses sont attribuées par l'administration selon vos notes, les avis de vos clients et vos publications.`,
+                    `Withdrawals available from ${fmt(wallet.montant_min_retrait)} ${wallet.devise} (fee: ${fmt(wallet.frais_retrait)} ${wallet.devise}). Rewards are granted by the administration based on your ratings, your clients' reviews and your listings.`
+                  )}
+                </Text>
+              )}
+            </View>
+
+            <Text style={s.sectionTitle}>{tr('Mes demandes de retrait', 'My withdrawal requests')}</Text>
+            {retraits.length === 0 ? (
+              <Text style={s.emptyText}>{tr("Aucune demande de retrait pour l'instant.", 'No withdrawal requests yet.')}</Text>
+            ) : (
+              <FlatList
+                data={retraits}
+                keyExtractor={(item) => String(item.id)}
+                scrollEnabled={false}
+                renderItem={({ item }) => (
+                  <View style={s.rowCard}>
+                    <View>
+                      <Text style={s.rowTitle}>{fmt(item.montant_net)} {wallet?.devise}</Text>
+                      <Text style={s.rowSub}>{libelleOperateur(item.operateur_mobile_money)} · {item.numero_mobile_money}</Text>
+                    </View>
+                    <View style={[s.badge, badgeStyle(item.statut)]}>
+                      <Text style={s.badgeText}>{statutLabel(item.statut, tr)}</Text>
+                    </View>
                   </View>
-                </View>
-              </View>
+                )}
+              />
             )}
-          />
+
+            <Text style={s.sectionTitle}>{tr('Mes récompenses', 'My rewards')}</Text>
+            {gains.length === 0 ? (
+              <Text style={s.emptyText}>
+                {tr(
+                  "Aucune récompense pour l'instant. Publiez des biens de qualité et soignez vos clients pour être récompensé !",
+                  'No rewards yet. Publish quality properties and take good care of your clients to be rewarded!'
+                )}
+              </Text>
+            ) : (
+              <FlatList
+                data={gains}
+                keyExtractor={(item) => String(item.id)}
+                scrollEnabled={false}
+                renderItem={({ item }) => (
+                  <View style={s.rowCard}>
+                    <View style={{ flexShrink: 1 }}>
+                      {item.type === 'recompense' ? (
+                        <>
+                          <Text style={s.rowTitle}>{tr('Récompense', 'Reward')}</Text>
+                          <Text style={s.rowSub}>{item.motif}</Text>
+                        </>
+                      ) : (
+                        <>
+                          <Text style={s.rowTitle} numberOfLines={1}>{item.propriete?.titre || tr('Bien publié', 'Published property')}</Text>
+                          <Text style={s.rowSub}>{item.propriete?.reference}</Text>
+                        </>
+                      )}
+                    </View>
+                    <View style={{ alignItems: 'flex-end' }}>
+                      <Text style={s.rowTitle}>+{fmt(item.montant)}</Text>
+                      <View style={[s.badge, item.statut === 'credite' ? badgeStyle('paye') : badgeStyle('en_attente')]}>
+                        <Text style={s.badgeText}>{item.statut === 'credite' ? tr('Crédité', 'Credited') : tr('En attente', 'Pending')}</Text>
+                      </View>
+                    </View>
+                  </View>
+                )}
+              />
+            )}
+          </>
         )}
-      </ScrollView>
 
-      <Modal visible={showModal} animationType="slide" transparent>
-        <View style={s.modalOverlay}>
-          <View style={s.modalCard}>
-            <Text style={s.modalTitle}>Demande de retrait</Text>
-
-            <Text style={s.label}>Montant ({wallet?.devise})</Text>
-            <TextInput
-              style={s.input}
-              keyboardType="numeric"
-              value={montant}
-              onChangeText={setMontant}
-              placeholder="Montant à retirer"
-            />
-
-            <Text style={s.label}>Opérateur mobile money</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
-              {OPERATEURS.map((op) => (
-                <TouchableOpacity
-                  key={op.value}
-                  style={[s.opChip, operateur === op.value && s.opChipActive]}
-                  onPress={() => setOperateur(op.value)}
-                >
-                  <Text style={[s.opChipText, operateur === op.value && s.opChipTextActive]}>{op.label}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <Text style={s.label}>Numéro mobile money</Text>
-            <TextInput
-              style={s.input}
-              keyboardType="phone-pad"
-              value={numero}
-              onChangeText={setNumero}
-              placeholder="ex : 620 00 00 00"
-            />
-
-            <TouchableOpacity style={s.confirmBtn} onPress={soumettreDemande} disabled={submitting}>
-              {submitting ? <ActivityIndicator color="#fff" /> : <Text style={s.confirmBtnText}>Envoyer la demande</Text>}
-            </TouchableOpacity>
-            <TouchableOpacity style={{ marginTop: 10, alignItems: 'center' }} onPress={() => setShowModal(false)}>
-              <Text style={{ color: '#64748b' }}>Annuler</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+        {/* Le contenu reste au-dessus de la barre d'onglets flottante. */}
+        <View style={{ height: onglets.espaceContenu }} />
+      </FormScreen>
     </View>
   );
 }
 
-function statutLabel(statut: string) {
+function statutLabel(statut: string, tr: Tr) {
   switch (statut) {
-    case 'en_attente': return 'En attente';
-    case 'approuve': return 'Approuvé';
-    case 'paye': return 'Payé';
-    case 'rejete': return 'Rejeté';
+    case 'en_attente': return tr('En attente', 'Pending');
+    case 'approuve': return tr('Approuvé', 'Approved');
+    case 'paye': return tr('Payé', 'Paid');
+    case 'rejete': return tr('Rejeté', 'Rejected');
     default: return statut;
   }
 }
@@ -310,14 +406,9 @@ function badgeStyle(statut: string) {
 }
 
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f0f4f8' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  header: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    backgroundColor: '#fff', paddingTop: 50, paddingBottom: 14, paddingHorizontal: 16,
-    borderBottomWidth: 1, borderBottomColor: '#e2e8f0',
-  },
-  headerTitle: { fontSize: 17, fontWeight: '700', color: '#0f172a' },
+  // Les cartes gèrent leurs propres marges (16) : pas de marge intérieure supplémentaire.
+  contenu: { paddingHorizontal: 0, paddingTop: 0 },
+  center: { alignItems: 'center', justifyContent: 'center', paddingVertical: 80 },
   balanceCard: {
     backgroundColor: '#065483', margin: 16, borderRadius: 20, padding: 20,
   },
@@ -344,24 +435,4 @@ const s = StyleSheet.create({
   rowSub: { fontSize: 12, color: '#64748b', marginTop: 2 },
   badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10, marginTop: 4 },
   badgeText: { fontSize: 11, fontWeight: '700', color: '#0f172a' },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'flex-end' },
-  modalCard: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 22 },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a', marginBottom: 16 },
-  label: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 6, textTransform: 'uppercase' },
-  input: {
-    borderWidth: 1.5, borderColor: '#e2e8f0', borderRadius: 14, paddingHorizontal: 14,
-    paddingVertical: 12, fontSize: 15, marginBottom: 14, backgroundColor: '#f8fafc',
-  },
-  opChip: {
-    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12,
-    borderWidth: 1.5, borderColor: '#e2e8f0', backgroundColor: '#f8fafc', marginBottom: 10,
-  },
-  opChipActive: { backgroundColor: '#065483', borderColor: '#065483' },
-  opChipText: { fontSize: 12.5, fontWeight: '700', color: '#475569' },
-  opChipTextActive: { color: '#fff' },
-  confirmBtn: {
-    backgroundColor: '#065483', borderRadius: 16, paddingVertical: 15,
-    alignItems: 'center', justifyContent: 'center', marginTop: 6,
-  },
-  confirmBtnText: { color: '#fff', fontWeight: '800', fontSize: 15.5 },
 });

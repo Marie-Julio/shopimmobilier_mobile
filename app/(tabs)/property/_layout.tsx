@@ -3,8 +3,10 @@ import { Stack } from 'expo-router';
 export default function PropertiesLayout() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="index" />          // la liste des propriétés
-      <Stack.Screen name="[id]" />           // le détail d'une propriété
+      {/* La liste des propriétés */}
+      <Stack.Screen name="index" />
+      {/* Le détail d'une propriété */}
+      <Stack.Screen name="[id]" />
     </Stack>
   );
 }

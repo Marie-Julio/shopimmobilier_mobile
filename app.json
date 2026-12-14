@@ -10,7 +10,13 @@
     "newArchEnabled": true,
     "ios": {
       "bundleIdentifier": "com.bricedjego.shopimmobilier",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Shopimmobilier utilise votre position pour trouver les artisans proches de vous et situer votre atelier sur la carte.",
+        "NSPhotoLibraryUsageDescription": "Shopimmobilier a besoin d'accéder à vos photos pour publier vos biens, vos réalisations et votre galerie d'artisan.",
+        "NSCameraUsageDescription": "Shopimmobilier a besoin de l'appareil photo pour photographier vos biens et vos réalisations.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -44,13 +50,21 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "L'application a besoin d'accéder à vos photos pour ...",
-          "cameraPermission": "L'application a besoin d'accéder à votre caméra pour ...",
+          "photosPermission": "Shopimmobilier a besoin d'accéder à vos photos pour publier vos biens, vos réalisations et votre galerie d'artisan.",
+          "cameraPermission": "Shopimmobilier a besoin de l'appareil photo pour photographier vos biens et vos réalisations.",
           "androidPermissions": {
             "READ_MEDIA_IMAGES": false,
             "READ_MEDIA_VIDEO": false,
             "RECORD_AUDIO": false
           }
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Shopimmobilier utilise votre position pour trouver les artisans proches de vous et situer votre atelier sur la carte.",
+          "isAndroidBackgroundLocationEnabled": false,
+          "isIosBackgroundLocationEnabled": false
         }
       ],
       [

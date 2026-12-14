@@ -1,27 +1,43 @@
-import useDjamabizzGuard from '@/hooks/useDjamabizzGuard';
+import {
+  FORM_COLORS,
+  FormAlert,
+  FormButton,
+  FormField,
+  FormFooter,
+  FormInput,
+  FormScreen,
+  FormSection,
+  FormSegmented,
+} from '@/components/form';
+import LangueSelecteur from '@/components/LangueSelecteur';
+import useDjamabizzGuard, { useEspaceOngletsDjamabizz } from '@/hooks/useDjamabizzGuard';
 import useAuth from '@/hooks/useAuth';
+import { useLangue } from '@/i18n';
 import { showAlert } from '@/utils/alert';
 import { useFormulaireClavier } from '@/hooks/useFormulaireClavier';
 import { deleteResource, getResource, patchResource, postFile, postResource, putResource } from '@/services/api';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { jwtDecode } from 'jwt-decode';
 import React, { useEffect, useState } from 'react';
 import {
-    ActivityIndicator,
-    Image,
-    Modal,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Image,
+  Keyboard,
+  Modal,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 
 const apiUrl = process.env.EXPO_PUBLIC_STORAGE_URL || process.env.EXPO_PUBLIC_API_URI_BASE;
+
+type Onglet = 'perso' | 'pro' | 'securite';
+
+const MOT_DE_PASSE_VIDE = { current_password: '', new_password: '', confirm_password: '' };
 
 export default function DjamabizzProfile() {
   // ── Garde d'accès ────────────────────────────────────────────────────────
@@ -30,15 +46,19 @@ export default function DjamabizzProfile() {
   useDjamabizzGuard();
 
   const router = useRouter();
+  const onglets = useEspaceOngletsDjamabizz();
+  const { tr } = useLangue();
 
   const { logout } = useAuth();
-  
+
   // États
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [imageLoading, setImageLoading] = useState(false);
   const [utilisateurInfo, setUtilisateurInfo] = useState<any>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  // Formulaire affiché : informations personnelles, professionnelles ou sécurité.
+  const [onglet, setOnglet] = useState<Onglet>('perso');
 
   // Profil agent rattaché au compte djamabizz : un djamabizz est un agent
   // comme un autre, il gère donc aussi titre, bio, spécialité, coordonnées
@@ -66,22 +86,21 @@ export default function DjamabizzProfile() {
   });
   const [profileErrors, setProfileErrors] = useState<Record<string, string>>({});
 
-  // États pour les modals
-  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  // Confirmation de suppression du compte
   const [showDeleteModal, setShowDeleteModal] = useState(false);
 
   // État du formulaire mot de passe
-  const [passwordForm, setPasswordForm] = useState({
-    current_password: '',
-    new_password: '',
-    confirm_password: '',
-  });
+  const [passwordForm, setPasswordForm] = useState(MOT_DE_PASSE_VIDE);
   const [passwordErrors, setPasswordErrors] = useState<Record<string, string>>({});
 
-  // Confort de saisie. Deux suites distinctes : la page elle-même, et la
-  // fenêtre de changement de mot de passe, qui a sa propre zone de défilement.
-  const clavier = useFormulaireClavier(['profile_prenom', 'profile_nom', 'profile_email', 'profile_telephone', 'agent_titre', 'agent_specialite', 'agent_annees_experience', 'agent_biographie', 'agent_telephone_bureau', 'agent_whatsapp', 'agent_facebook', 'agent_linkedin', 'agent_twitter', 'agent_instagram']);
-  const clavierMdp = useFormulaireClavier(['current_password', 'new_password', 'confirm_password']);
+  // Confort de saisie : « Entrée » enchaîne les champs du formulaire affiché.
+  const clavier = useFormulaireClavier([
+    'profile_prenom', 'profile_nom', 'profile_email', 'profile_telephone',
+    'agent_titre', 'agent_specialite', 'agent_annees_experience', 'agent_biographie',
+    'agent_telephone_bureau', 'agent_whatsapp', 'agent_facebook', 'agent_linkedin',
+    'agent_twitter', 'agent_instagram',
+    'current_password', 'new_password', 'confirm_password',
+  ]);
 
   // Récupération du token et decode
   const getTokenAndDecode = async () => {
@@ -139,7 +158,7 @@ export default function DjamabizzProfile() {
         });
       }
     } catch (error) {
-      showAlert('Erreur', 'Impossible de charger les données du profil');
+      showAlert(tr('Erreur', 'Error'), tr('Impossible de charger les données du profil', 'Unable to load the profile data'));
       console.error(error);
     } finally {
       setLoading(false);
@@ -155,7 +174,10 @@ export default function DjamabizzProfile() {
     // Demander la permission
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
-      showAlert('Permission refusée', 'Vous devez autoriser l\'accès à la galerie.');
+      showAlert(
+        tr('Permission refusée', 'Permission denied'),
+        tr('Vous devez autoriser l\'accès à la galerie.', 'You must allow access to your photo library.')
+      );
       return;
     }
 
@@ -187,7 +209,7 @@ export default function DjamabizzProfile() {
 
         const response = await postFile(`/profil-user/${decoded.id_utilisateur}`, formData);
         if (response.status === 201) {
-          showAlert('Succès', 'Photo de profil mise à jour');
+          showAlert(tr('Succès', 'Success'), tr('Photo de profil mise à jour', 'Profile photo updated'));
           fetchUserData(); // rafraîchir pour obtenir l'URL serveur
         } else {
           // Restaurer l'ancienne image
@@ -196,7 +218,7 @@ export default function DjamabizzProfile() {
           } else {
             setImagePreview(null);
           }
-          showAlert('Erreur', 'Échec de la mise à jour de la photo');
+          showAlert(tr('Erreur', 'Error'), tr('Échec de la mise à jour de la photo', 'Failed to update the photo'));
         }
       } catch (error) {
         // Restaurer
@@ -205,7 +227,7 @@ export default function DjamabizzProfile() {
         } else {
           setImagePreview(null);
         }
-        showAlert('Erreur', 'Erreur lors de l\'upload');
+        showAlert(tr('Erreur', 'Error'), tr('Erreur lors de l\'upload', 'Error while uploading the photo'));
         console.error(error);
       } finally {
         setImageLoading(false);
@@ -216,11 +238,11 @@ export default function DjamabizzProfile() {
   // --- Mise à jour du profil ---
   const validateProfile = () => {
     const errors: Record<string, string> = {};
-    if (!profileForm.nom.trim()) errors.nom = 'Le nom est requis';
-    if (!profileForm.prenom.trim()) errors.prenom = 'Le prénom est requis';
-    if (!profileForm.email.trim()) errors.email = 'L\'email est requis';
-    else if (!/\S+@\S+\.\S+/.test(profileForm.email)) errors.email = 'Email invalide';
-    if (!profileForm.telephone.trim()) errors.telephone = 'Le téléphone est requis';
+    if (!profileForm.nom.trim()) errors.nom = tr('Le nom est requis', 'Last name is required');
+    if (!profileForm.prenom.trim()) errors.prenom = tr('Le prénom est requis', 'First name is required');
+    if (!profileForm.email.trim()) errors.email = tr('L\'email est requis', 'Email is required');
+    else if (!/\S+@\S+\.\S+/.test(profileForm.email)) errors.email = tr('Email invalide', 'Invalid email');
+    if (!profileForm.telephone.trim()) errors.telephone = tr('Le téléphone est requis', 'Phone number is required');
     setProfileErrors(errors);
     return Object.keys(errors).length === 0;
   };
@@ -243,17 +265,22 @@ export default function DjamabizzProfile() {
         const details = reponse.data?.errors
           ? Object.values(reponse.data.errors as Record<string, string[]>).flat().join('\n')
           : reponse.data?.message;
-        showAlert('Erreur', details || `Échec de la mise à jour (code ${reponse.status}).`);
+        showAlert(
+          tr('Erreur', 'Error'),
+          details || tr(`Échec de la mise à jour (code ${reponse.status}).`, `Update failed (code ${reponse.status}).`)
+        );
         return;
       }
-      showAlert('Succès', 'Informations mises à jour');
+      showAlert(tr('Succès', 'Success'), tr('Informations mises à jour', 'Information updated'));
       fetchUserData();
     } catch (error: any) {
       // On remonte le message exact du serveur plutôt qu'un texte générique.
       showAlert(
-        'Erreur',
+        tr('Erreur', 'Error'),
         error?.response?.data?.message
-          || (error?.response?.status ? `Échec de la mise à jour (code ${error.response.status}).` : 'Échec de la mise à jour')
+          || (error?.response?.status
+            ? tr(`Échec de la mise à jour (code ${error.response.status}).`, `Update failed (code ${error.response.status}).`)
+            : tr('Échec de la mise à jour', 'Update failed'))
       );
       console.error(error);
     } finally {
@@ -277,16 +304,21 @@ export default function DjamabizzProfile() {
         const details = reponse.data?.errors
           ? Object.values(reponse.data.errors as Record<string, string[]>).flat().join('\n')
           : reponse.data?.message;
-        showAlert('Erreur', details || `Échec de la mise à jour (code ${reponse.status}).`);
+        showAlert(
+          tr('Erreur', 'Error'),
+          details || tr(`Échec de la mise à jour (code ${reponse.status}).`, `Update failed (code ${reponse.status}).`)
+        );
         return;
       }
-      showAlert('Succès', 'Informations professionnelles mises à jour');
+      showAlert(tr('Succès', 'Success'), tr('Informations professionnelles mises à jour', 'Professional information updated'));
       fetchUserData();
     } catch (error: any) {
       showAlert(
-        'Erreur',
+        tr('Erreur', 'Error'),
         error?.response?.data?.message
-          || (error?.response?.status ? `Échec de la mise à jour (code ${error.response.status}).` : 'Échec de la mise à jour')
+          || (error?.response?.status
+            ? tr(`Échec de la mise à jour (code ${error.response.status}).`, `Update failed (code ${error.response.status}).`)
+            : tr('Échec de la mise à jour', 'Update failed'))
       );
       console.error(error);
     } finally {
@@ -297,23 +329,30 @@ export default function DjamabizzProfile() {
   // --- Changement de mot de passe ---
   const validatePassword = () => {
     const errors: Record<string, string> = {};
-    if (!passwordForm.current_password.trim()) errors.current_password = 'Le mot de passe actuel est requis';
+    if (!passwordForm.current_password.trim()) {
+      errors.current_password = tr('Le mot de passe actuel est requis', 'Current password is required');
+    }
     if (!passwordForm.new_password.trim()) {
-      errors.new_password = 'Le nouveau mot de passe est requis';
+      errors.new_password = tr('Le nouveau mot de passe est requis', 'New password is required');
     } else if (passwordForm.new_password.length < 8) {
-      errors.new_password = 'Minimum 8 caractères';
+      errors.new_password = tr('Minimum 8 caractères', 'At least 8 characters');
     } else if (!/[A-Z]/.test(passwordForm.new_password)) {
-      errors.new_password = 'Doit contenir une majuscule';
+      errors.new_password = tr('Doit contenir une majuscule', 'Must contain an uppercase letter');
     } else if (!/[a-z]/.test(passwordForm.new_password)) {
-      errors.new_password = 'Doit contenir une minuscule';
+      errors.new_password = tr('Doit contenir une minuscule', 'Must contain a lowercase letter');
     } else if (!/[0-9]/.test(passwordForm.new_password)) {
-      errors.new_password = 'Doit contenir un chiffre';
+      errors.new_password = tr('Doit contenir un chiffre', 'Must contain a number');
     }
     if (passwordForm.new_password !== passwordForm.confirm_password) {
-      errors.confirm_password = 'Les mots de passe ne correspondent pas';
+      errors.confirm_password = tr('Les mots de passe ne correspondent pas', 'Passwords do not match');
     }
     setPasswordErrors(errors);
     return Object.keys(errors).length === 0;
+  };
+
+  const viderMotDePasse = () => {
+    setPasswordForm(MOT_DE_PASSE_VIDE);
+    setPasswordErrors({});
   };
 
   const handlePasswordSubmit = async () => {
@@ -343,24 +382,26 @@ export default function DjamabizzProfile() {
       // Session expiree : le serveur renvoie « Unauthenticated. » (anglais,
       // incomprehensible pour l'utilisateur). On explique et on renvoie a la connexion.
       if (response.status === 401) {
-        setShowPasswordModal(false);
-        showAlert('Session expirée', 'Votre session a expiré. Reconnectez-vous puis recommencez.', [
-          { text: 'OK', onPress: handleLogout },
-        ]);
+        viderMotDePasse();
+        showAlert(
+          tr('Session expirée', 'Session expired'),
+          tr('Votre session a expiré. Reconnectez-vous puis recommencez.', 'Your session has expired. Sign in again and try again.'),
+          [{ text: 'OK', onPress: handleLogout }]
+        );
         return;
       }
       if (response.status === 200 && (response.data?.status === true || response.data?.error === 0)) {
-        showAlert('Succès', 'Mot de passe changé avec succès. Vous allez être déconnecté.', [
-          { text: 'OK', onPress: handleLogout },
-        ]);
-        setShowPasswordModal(false);
-        setPasswordForm({ current_password: '', new_password: '', confirm_password: '' });
-        setPasswordErrors({});
+        showAlert(
+          tr('Succès', 'Success'),
+          tr('Mot de passe changé avec succès. Vous allez être déconnecté.', 'Password changed successfully. You will now be signed out.'),
+          [{ text: 'OK', onPress: handleLogout }]
+        );
+        viderMotDePasse();
       } else {
-        showAlert('Erreur', response.data?.message || 'Échec du changement de mot de passe');
+        showAlert(tr('Erreur', 'Error'), response.data?.message || tr('Échec du changement de mot de passe', 'Failed to change the password'));
       }
     } catch (error) {
-      showAlert('Erreur', 'Erreur lors du changement de mot de passe');
+      showAlert(tr('Erreur', 'Error'), tr('Erreur lors du changement de mot de passe', 'Error while changing the password'));
       console.error(error);
     } finally {
       setSaving(false);
@@ -375,10 +416,13 @@ export default function DjamabizzProfile() {
       if (!decoded) return;
 
       await deleteResource(`/utilisateursdelete/${decoded.id_utilisateur}`);
-      showAlert('Compte supprimé', 'Votre compte a été supprimé avec succès.');
+      showAlert(
+        tr('Compte supprimé', 'Account deleted'),
+        tr('Votre compte a été supprimé avec succès.', 'Your account has been deleted successfully.')
+      );
       handleLogout();
     } catch (error) {
-      showAlert('Erreur', 'Impossible de supprimer le compte');
+      showAlert(tr('Erreur', 'Error'), tr('Impossible de supprimer le compte', 'Unable to delete the account'));
       console.error(error);
     } finally {
       setSaving(false);
@@ -391,404 +435,385 @@ export default function DjamabizzProfile() {
     await logout();
   };
 
+  const changerOnglet = (suivant: Onglet) => {
+    if (suivant === onglet) return;
+    Keyboard.dismiss();
+    // Comme l'ancienne fenêtre « Annuler » : on ne garde pas de mot de passe saisi.
+    if (onglet === 'securite') viderMotDePasse();
+    setOnglet(suivant);
+  };
 
-  // --- Rendu en cas de chargement ---
-  if (loading) {
-    return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#065483" />
-        <Text style={{ marginTop: 12, color: '#64748b' }}>Chargement du profil...</Text>
-      </View>
-    );
-  }
+  const ongletAffiche: Onglet = onglet === 'pro' && !agentInfo ? 'perso' : onglet;
+  const optionsOnglets: { label: string; value: Onglet }[] = [
+    { label: tr('Personnel', 'Personal'), value: 'perso' },
+    ...(agentInfo ? [{ label: tr('Professionnel', 'Professional'), value: 'pro' as Onglet }] : []),
+    { label: tr('Sécurité', 'Security'), value: 'securite' },
+  ];
+
+  const footer = (
+    <>
+      <FormFooter>
+        {ongletAffiche === 'securite' ? (
+          <FormButton
+            title={tr('Changer le mot de passe', 'Change password')}
+            icon="lock-closed-outline"
+            onPress={handlePasswordSubmit}
+            loading={saving}
+            style={styles.flex}
+          />
+        ) : (
+          <FormButton
+            title={tr('Enregistrer', 'Save')}
+            icon="save-outline"
+            onPress={ongletAffiche === 'pro' ? handleAgentSubmit : handleProfileSubmit}
+            loading={saving}
+            style={styles.flex}
+          />
+        )}
+      </FormFooter>
+      <View style={{ height: onglets.espaceBas }} />
+    </>
+  );
 
   return (
-    <View style={styles.container}>
-      {/* En-tête avec retour */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={24} color="#0f172a" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Mon Profil</Text>
-        <View style={{ width: 40 }} />
-      </View>
-
-      <ScrollView {...clavier.propsScrollView} contentContainerStyle={styles.scrollContent}>
-        {/* Bloc photo de profil */}
-        <View style={styles.profileImageContainer}>
-          <View style={styles.imageWrapper}>
-            <Image
-              source={
-                imagePreview
-                  ? { uri: imagePreview }
-                  : require('../../../assets/images/shopuser.png') // ajuste le chemin
-              }
-              style={styles.profileImage}
-            />
-            <TouchableOpacity style={styles.cameraBtn} onPress={handleImagePick} disabled={imageLoading}>
-              {imageLoading ? (
-                <ActivityIndicator size="small" color="#fff" />
-              ) : (
-                <Ionicons name="camera" size={18} color="#fff" />
-              )}
-            </TouchableOpacity>
+    <View style={styles.flex} onLayout={onglets.onLayout}>
+      <FormScreen
+        title={tr('Mon profil', 'My profile')}
+        variant="espace"
+        leftIcon="back"
+        fallbackHref={'/djamabizz/dashboard' as Href}
+        rightIcon="log-out-outline"
+        onRightPress={handleLogout}
+        rightAccessibilityLabel={tr('Déconnexion', 'Sign out')}
+        scrollViewProps={clavier.propsScrollView}
+        footer={loading ? undefined : footer}
+      >
+        {loading ? (
+          <View style={styles.centered}>
+            <ActivityIndicator size="large" color={FORM_COLORS.primary} />
+            <Text style={styles.loadingText}>{tr('Chargement du profil...', 'Loading profile...')}</Text>
           </View>
-          <Text style={styles.userName}>
-            {utilisateurInfo?.prenom} {utilisateurInfo?.nom}
-          </Text>
-          <Text style={styles.userEmail}>{utilisateurInfo?.email}</Text>
-        </View>
+        ) : (
+          <>
+            {/* Bloc photo de profil */}
+            <View style={styles.profileImageContainer}>
+              <View style={styles.imageWrapper}>
+                <Image
+                  source={
+                    imagePreview
+                      ? { uri: imagePreview }
+                      : require('../../../assets/images/shopuser.png')
+                  }
+                  style={styles.profileImage}
+                />
+                <TouchableOpacity
+                  style={styles.cameraBtn}
+                  onPress={handleImagePick}
+                  disabled={imageLoading}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Changer la photo de profil', 'Change profile photo')}
+                >
+                  {imageLoading ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <Ionicons name="camera" size={18} color="#fff" />
+                  )}
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.userName}>
+                {utilisateurInfo?.prenom} {utilisateurInfo?.nom}
+              </Text>
+              <Text style={styles.userEmail}>{utilisateurInfo?.email}</Text>
+            </View>
 
-        {/* Sections */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            <Ionicons name="person-outline" size={20} /> Informations personnelles
-          </Text>
-          <View style={styles.form}>
-            <View style={styles.field}>
-              <Text style={styles.label}>Prénom</Text>
-              <TextInput
-                  {...clavier.champ('profile_prenom')}
-                style={styles.input}
-                value={profileForm.prenom}
-                onChangeText={(text) => setProfileForm({ ...profileForm, prenom: text })}
-                placeholder="Prénom"
-              />
-              {profileErrors.prenom && <Text style={styles.error}>{profileErrors.prenom}</Text>}
+            {/* Langue de l'application (FR | EN) : libellé volontairement bilingue, repérable dans les deux langues. */}
+            <View style={styles.langueLigne}>
+              <View style={styles.langueIcone}>
+                <Ionicons name="language-outline" size={18} color={FORM_COLORS.primary} />
+              </View>
+              <Text style={styles.langueTexte} numberOfLines={1}>Langue / Language</Text>
+              <LangueSelecteur variante="sombre" />
             </View>
-            <View style={styles.field}>
-              <Text style={styles.label}>Nom</Text>
-              <TextInput
-                  {...clavier.champ('profile_nom')}
-                style={styles.input}
-                value={profileForm.nom}
-                onChangeText={(text) => setProfileForm({ ...profileForm, nom: text })}
-                placeholder="Nom"
-              />
-              {profileErrors.nom && <Text style={styles.error}>{profileErrors.nom}</Text>}
-            </View>
-            <View style={styles.field}>
-              <Text style={styles.label}>Email</Text>
-              <TextInput
-                  {...clavier.champ('profile_email')}
-                style={styles.input}
-                value={profileForm.email}
-                onChangeText={(text) => setProfileForm({ ...profileForm, email: text })}
-                placeholder="Email"
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-              {profileErrors.email && <Text style={styles.error}>{profileErrors.email}</Text>}
-            </View>
-            <View style={styles.field}>
-              <Text style={styles.label}>Téléphone</Text>
-              <TextInput
-                  {...clavier.champ('profile_telephone')}
-                style={styles.input}
-                value={profileForm.telephone}
-                onChangeText={(text) => setProfileForm({ ...profileForm, telephone: text })}
-                placeholder="Téléphone"
-                keyboardType="phone-pad"
-              />
-              {profileErrors.telephone && <Text style={styles.error}>{profileErrors.telephone}</Text>}
-            </View>
-            <TouchableOpacity
-              style={styles.saveBtn}
-              onPress={handleProfileSubmit}
-              disabled={saving}
-            >
-              {saving ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <>
-                  <Ionicons name="save-outline" size={18} color="#fff" />
-                  <Text style={styles.saveBtnText}>Sauvegarder</Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
 
-        {/* Section Informations professionnelles (profil agent) */}
-        {agentInfo && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>
-              <Ionicons name="briefcase-outline" size={20} /> Informations professionnelles
-            </Text>
-            <View style={styles.form}>
-              <View style={styles.field}>
-                <Text style={styles.label}>Titre professionnel</Text>
-                <TextInput
-                  {...clavier.champ('agent_titre')}
-                  style={styles.input}
-                  value={agentForm.titre}
-                  onChangeText={(text) => setAgentForm({ ...agentForm, titre: text })}
-                  placeholder="Ex: Agent immobilier"
-                />
-              </View>
-              <View style={styles.field}>
-                <Text style={styles.label}>Spécialité</Text>
-                <TextInput
-                  {...clavier.champ('agent_specialite')}
-                  style={styles.input}
-                  value={agentForm.specialite}
-                  onChangeText={(text) => setAgentForm({ ...agentForm, specialite: text })}
-                  placeholder="Ex: Appartements, Maisons, Terrains"
-                />
-              </View>
-              <View style={styles.field}>
-                <Text style={styles.label}>Années d'expérience</Text>
-                <TextInput
-                  {...clavier.champ('agent_annees_experience')}
-                  style={styles.input}
-                  value={agentForm.annees_experience}
-                  onChangeText={(text) => setAgentForm({ ...agentForm, annees_experience: text.replace(/[^0-9]/g, '') })}
-                  placeholder="0"
-                  keyboardType="number-pad"
-                />
-              </View>
-              <View style={styles.field}>
-                <Text style={styles.label}>Biographie</Text>
-                <TextInput
-                  {...clavier.champ('agent_biographie', { multiligne: true })}
-                  style={[styles.input, { minHeight: 90, textAlignVertical: 'top' }]}
-                  value={agentForm.biographie}
-                  onChangeText={(text) => setAgentForm({ ...agentForm, biographie: text })}
-                  placeholder="Présentez-vous professionnellement..."
-                  numberOfLines={4}
-                />
-              </View>
-              <View style={styles.field}>
-                <Text style={styles.label}>Téléphone bureau</Text>
-                <TextInput
-                  {...clavier.champ('agent_telephone_bureau')}
-                  style={styles.input}
-                  value={agentForm.telephone_bureau}
-                  onChangeText={(text) => setAgentForm({ ...agentForm, telephone_bureau: text })}
-                  placeholder="+241 XX XX XX XX"
-                  keyboardType="phone-pad"
-                />
-              </View>
-              <View style={styles.field}>
-                <Text style={styles.label}>WhatsApp</Text>
-                <TextInput
-                  {...clavier.champ('agent_whatsapp')}
-                  style={styles.input}
-                  value={agentForm.whatsapp}
-                  onChangeText={(text) => setAgentForm({ ...agentForm, whatsapp: text })}
-                  placeholder="+241 XX XX XX XX"
-                  keyboardType="phone-pad"
-                />
-              </View>
-              <View style={styles.field}>
-                <Text style={styles.label}>Facebook</Text>
-                <TextInput
-                  {...clavier.champ('agent_facebook')}
-                  style={styles.input}
-                  value={agentForm.facebook}
-                  onChangeText={(text) => setAgentForm({ ...agentForm, facebook: text })}
-                  placeholder="URL Facebook"
-                  autoCapitalize="none"
-                />
-              </View>
-              <View style={styles.field}>
-                <Text style={styles.label}>LinkedIn</Text>
-                <TextInput
-                  {...clavier.champ('agent_linkedin')}
-                  style={styles.input}
-                  value={agentForm.linkedin}
-                  onChangeText={(text) => setAgentForm({ ...agentForm, linkedin: text })}
-                  placeholder="URL LinkedIn"
-                  autoCapitalize="none"
-                />
-              </View>
-              <View style={styles.field}>
-                <Text style={styles.label}>Twitter</Text>
-                <TextInput
-                  {...clavier.champ('agent_twitter')}
-                  style={styles.input}
-                  value={agentForm.twitter}
-                  onChangeText={(text) => setAgentForm({ ...agentForm, twitter: text })}
-                  placeholder="URL Twitter"
-                  autoCapitalize="none"
-                />
-              </View>
-              <View style={styles.field}>
-                <Text style={styles.label}>Instagram</Text>
-                <TextInput
-                  {...clavier.champ('agent_instagram')}
-                  style={styles.input}
-                  value={agentForm.instagram}
-                  onChangeText={(text) => setAgentForm({ ...agentForm, instagram: text })}
-                  placeholder="URL Instagram"
-                  autoCapitalize="none"
-                />
-              </View>
-              <TouchableOpacity
-                style={styles.saveBtn}
-                onPress={handleAgentSubmit}
-                disabled={saving}
-              >
-                {saving ? (
-                  <ActivityIndicator color="#fff" />
-                ) : (
-                  <>
-                    <Ionicons name="save-outline" size={18} color="#fff" />
-                    <Text style={styles.saveBtnText}>Sauvegarder</Text>
-                  </>
-                )}
-              </TouchableOpacity>
+            <View style={styles.onglets}>
+              <FormSegmented options={optionsOnglets} value={ongletAffiche} onChange={changerOnglet} />
             </View>
-          </View>
+
+            {ongletAffiche === 'perso' && (
+              <FormSection title={tr('Informations personnelles', 'Personal information')} divider={false}>
+                <FormField label={tr('Prénom', 'First name')} error={profileErrors.prenom}>
+                  <FormInput
+                    {...clavier.champ('profile_prenom')}
+                    value={profileForm.prenom}
+                    onChangeText={(text) => setProfileForm({ ...profileForm, prenom: text })}
+                    placeholder={tr('Prénom', 'First name')}
+                    error={profileErrors.prenom}
+                  />
+                </FormField>
+                <FormField label={tr('Nom', 'Last name')} error={profileErrors.nom}>
+                  <FormInput
+                    {...clavier.champ('profile_nom')}
+                    value={profileForm.nom}
+                    onChangeText={(text) => setProfileForm({ ...profileForm, nom: text })}
+                    placeholder={tr('Nom', 'Last name')}
+                    error={profileErrors.nom}
+                  />
+                </FormField>
+                <FormField label="Email" error={profileErrors.email}>
+                  <FormInput
+                    {...clavier.champ('profile_email')}
+                    value={profileForm.email}
+                    onChangeText={(text) => setProfileForm({ ...profileForm, email: text })}
+                    placeholder="Email"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    leftIcon="mail-outline"
+                    error={profileErrors.email}
+                  />
+                </FormField>
+                <FormField label={tr('Téléphone', 'Phone')} error={profileErrors.telephone}>
+                  <FormInput
+                    {...clavier.champ('profile_telephone')}
+                    value={profileForm.telephone}
+                    onChangeText={(text) => setProfileForm({ ...profileForm, telephone: text })}
+                    placeholder={tr('Téléphone', 'Phone')}
+                    keyboardType="phone-pad"
+                    leftIcon="call-outline"
+                    error={profileErrors.telephone}
+                  />
+                </FormField>
+              </FormSection>
+            )}
+
+            {/* Informations professionnelles (profil agent) */}
+            {ongletAffiche === 'pro' && agentInfo && (
+              <>
+                <FormSection title={tr('Informations professionnelles', 'Professional information')}>
+                  <FormField label={tr('Titre professionnel', 'Professional title')}>
+                    <FormInput
+                      {...clavier.champ('agent_titre')}
+                      value={agentForm.titre}
+                      onChangeText={(text) => setAgentForm({ ...agentForm, titre: text })}
+                      placeholder={tr('Ex: Agent immobilier', 'E.g. Real estate agent')}
+                    />
+                  </FormField>
+                  <FormField label={tr('Spécialité', 'Specialty')}>
+                    <FormInput
+                      {...clavier.champ('agent_specialite')}
+                      value={agentForm.specialite}
+                      onChangeText={(text) => setAgentForm({ ...agentForm, specialite: text })}
+                      placeholder={tr('Ex: Appartements, Maisons, Terrains', 'E.g. Apartments, Houses, Land')}
+                    />
+                  </FormField>
+                  <FormField label={tr("Années d'expérience", 'Years of experience')}>
+                    <FormInput
+                      {...clavier.champ('agent_annees_experience')}
+                      value={agentForm.annees_experience}
+                      onChangeText={(text) => setAgentForm({ ...agentForm, annees_experience: text.replace(/[^0-9]/g, '') })}
+                      placeholder="0"
+                      keyboardType="number-pad"
+                    />
+                  </FormField>
+                  <FormField label={tr('Biographie', 'Biography')}>
+                    <FormInput
+                      {...clavier.champ('agent_biographie', { multiligne: true })}
+                      value={agentForm.biographie}
+                      onChangeText={(text) => setAgentForm({ ...agentForm, biographie: text })}
+                      placeholder={tr('Présentez-vous professionnellement...', 'Introduce yourself professionally...')}
+                      numberOfLines={4}
+                    />
+                  </FormField>
+                </FormSection>
+
+                <FormSection title={tr('Coordonnées professionnelles', 'Professional contact details')}>
+                  <FormField label={tr('Téléphone bureau', 'Office phone')}>
+                    <FormInput
+                      {...clavier.champ('agent_telephone_bureau')}
+                      value={agentForm.telephone_bureau}
+                      onChangeText={(text) => setAgentForm({ ...agentForm, telephone_bureau: text })}
+                      placeholder="+241 XX XX XX XX"
+                      keyboardType="phone-pad"
+                      leftIcon="call-outline"
+                    />
+                  </FormField>
+                  <FormField label="WhatsApp">
+                    <FormInput
+                      {...clavier.champ('agent_whatsapp')}
+                      value={agentForm.whatsapp}
+                      onChangeText={(text) => setAgentForm({ ...agentForm, whatsapp: text })}
+                      placeholder="+241 XX XX XX XX"
+                      keyboardType="phone-pad"
+                      leftIcon="logo-whatsapp"
+                    />
+                  </FormField>
+                </FormSection>
+
+                <FormSection title={tr('Réseaux sociaux', 'Social media')} divider={false}>
+                  <FormField label="Facebook">
+                    <FormInput
+                      {...clavier.champ('agent_facebook')}
+                      value={agentForm.facebook}
+                      onChangeText={(text) => setAgentForm({ ...agentForm, facebook: text })}
+                      placeholder={tr('URL Facebook', 'Facebook URL')}
+                      autoCapitalize="none"
+                      leftIcon="logo-facebook"
+                    />
+                  </FormField>
+                  <FormField label="LinkedIn">
+                    <FormInput
+                      {...clavier.champ('agent_linkedin')}
+                      value={agentForm.linkedin}
+                      onChangeText={(text) => setAgentForm({ ...agentForm, linkedin: text })}
+                      placeholder={tr('URL LinkedIn', 'LinkedIn URL')}
+                      autoCapitalize="none"
+                      leftIcon="logo-linkedin"
+                    />
+                  </FormField>
+                  <FormField label="Twitter">
+                    <FormInput
+                      {...clavier.champ('agent_twitter')}
+                      value={agentForm.twitter}
+                      onChangeText={(text) => setAgentForm({ ...agentForm, twitter: text })}
+                      placeholder={tr('URL Twitter', 'Twitter URL')}
+                      autoCapitalize="none"
+                      leftIcon="logo-twitter"
+                    />
+                  </FormField>
+                  <FormField label="Instagram">
+                    <FormInput
+                      {...clavier.champ('agent_instagram')}
+                      value={agentForm.instagram}
+                      onChangeText={(text) => setAgentForm({ ...agentForm, instagram: text })}
+                      placeholder={tr('URL Instagram', 'Instagram URL')}
+                      autoCapitalize="none"
+                      leftIcon="logo-instagram"
+                    />
+                  </FormField>
+                </FormSection>
+              </>
+            )}
+
+            {/* Sécurité : mot de passe, déconnexion, suppression du compte */}
+            {ongletAffiche === 'securite' && (
+              <>
+                <FormSection
+                  title={tr('Changer le mot de passe', 'Change password')}
+                  description={tr(
+                    '8 caractères minimum, dont une majuscule, une minuscule et un chiffre. Vous serez ensuite déconnecté.',
+                    'At least 8 characters, including an uppercase letter, a lowercase letter and a number. You will then be signed out.'
+                  )}
+                >
+                  <FormField label={tr('Mot de passe actuel', 'Current password')} error={passwordErrors.current_password}>
+                    <FormInput
+                      {...clavier.champ('current_password')}
+                      secureTextEntry
+                      value={passwordForm.current_password}
+                      onChangeText={(text) => setPasswordForm({ ...passwordForm, current_password: text })}
+                      placeholder={tr('Entrez votre mot de passe actuel', 'Enter your current password')}
+                      leftIcon="lock-closed-outline"
+                      error={passwordErrors.current_password}
+                    />
+                  </FormField>
+                  <FormField label={tr('Nouveau mot de passe', 'New password')} error={passwordErrors.new_password}>
+                    <FormInput
+                      {...clavier.champ('new_password')}
+                      secureTextEntry
+                      value={passwordForm.new_password}
+                      onChangeText={(text) => setPasswordForm({ ...passwordForm, new_password: text })}
+                      placeholder={tr('Nouveau mot de passe', 'New password')}
+                      leftIcon="lock-closed-outline"
+                      error={passwordErrors.new_password}
+                    />
+                  </FormField>
+                  <FormField label={tr('Confirmer le mot de passe', 'Confirm password')} error={passwordErrors.confirm_password}>
+                    <FormInput
+                      {...clavier.champ('confirm_password')}
+                      secureTextEntry
+                      value={passwordForm.confirm_password}
+                      onChangeText={(text) => setPasswordForm({ ...passwordForm, confirm_password: text })}
+                      placeholder={tr('Confirmez le nouveau mot de passe', 'Confirm the new password')}
+                      leftIcon="lock-closed-outline"
+                      error={passwordErrors.confirm_password}
+                    />
+                  </FormField>
+                </FormSection>
+
+                <FormSection title={tr('Compte', 'Account')} divider={false}>
+                  <FormButton
+                    title={tr('Déconnexion', 'Sign out')}
+                    variant="secondary"
+                    icon="log-out-outline"
+                    onPress={handleLogout}
+                  />
+                  <FormButton
+                    title={tr('Supprimer le compte', 'Delete account')}
+                    variant="danger"
+                    icon="trash-outline"
+                    onPress={() => setShowDeleteModal(true)}
+                    style={styles.boutonSuppression}
+                  />
+                </FormSection>
+              </>
+            )}
+
+            {clavier.espaceClavier}
+          </>
         )}
+      </FormScreen>
 
-        {/* Section Sécurité */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            <Ionicons name="shield-outline" size={20} /> Sécurité
-          </Text>
-          <View style={styles.securityRow}>
-            <View>
-              <Text style={styles.securityLabel}>Changer le mot de passe</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.changePwdBtn}
-              onPress={() => setShowPasswordModal(true)}
-            >
-              <Ionicons name="lock-closed-outline" size={16} color="#065483" />
-              <Text style={styles.changePwdText}>Changer</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Boutons Déconnexion et Supprimer le compte */}
-        <View style={styles.actionButtons}>
-          <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>
-            <Ionicons name="log-out-outline" size={18} color="#dc2626" />
-            <Text style={styles.logoutText}>Déconnexion</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.deleteBtn} onPress={() => setShowDeleteModal(true)}>
-            <Ionicons name="trash-outline" size={18} color="#dc2626" />
-            <Text style={styles.deleteText}>Supprimer le compte</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={{ height: 40 }} />
-      </ScrollView>
-
-      {/* Modal Changer le mot de passe */}
-      <Modal visible={showPasswordModal} transparent animationType="slide">
+      {/* Confirmation de suppression du compte */}
+      <Modal
+        visible={showDeleteModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowDeleteModal(false)}
+      >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                <Ionicons name="lock-closed-outline" size={20} /> Changer le mot de passe
-              </Text>
-              <TouchableOpacity onPress={() => { setShowPasswordModal(false); setPasswordErrors({}); setPasswordForm({ current_password: '', new_password: '', confirm_password: '' }); }}>
-                <Ionicons name="close" size={24} color="#0f172a" />
-              </TouchableOpacity>
-            </View>
-            <ScrollView {...clavierMdp.propsScrollView} style={styles.modalBody}>
-              <View style={styles.field}>
-                <Text style={styles.label}>Mot de passe actuel</Text>
-                <TextInput
-                  {...clavierMdp.champ('current_password')}
-                  style={styles.input}
-                  secureTextEntry
-                  value={passwordForm.current_password}
-                  onChangeText={(text) => setPasswordForm({ ...passwordForm, current_password: text })}
-                  placeholder="Entrez votre mot de passe actuel"
-                />
-                {passwordErrors.current_password && <Text style={styles.error}>{passwordErrors.current_password}</Text>}
-              </View>
-              <View style={styles.field}>
-                <Text style={styles.label}>Nouveau mot de passe</Text>
-                <TextInput
-                  {...clavierMdp.champ('new_password')}
-                  style={styles.input}
-                  secureTextEntry
-                  value={passwordForm.new_password}
-                  onChangeText={(text) => setPasswordForm({ ...passwordForm, new_password: text })}
-                  placeholder="Nouveau mot de passe"
-                />
-                {passwordErrors.new_password && <Text style={styles.error}>{passwordErrors.new_password}</Text>}
-              </View>
-              <View style={styles.field}>
-                <Text style={styles.label}>Confirmer le mot de passe</Text>
-                <TextInput
-                  {...clavierMdp.champ('confirm_password')}
-                  style={styles.input}
-                  secureTextEntry
-                  value={passwordForm.confirm_password}
-                  onChangeText={(text) => setPasswordForm({ ...passwordForm, confirm_password: text })}
-                  placeholder="Confirmez le nouveau mot de passe"
-                />
-                {passwordErrors.confirm_password && <Text style={styles.error}>{passwordErrors.confirm_password}</Text>}
-              </View>
-            </ScrollView>
-            <View style={styles.modalFooter}>
+              <Text style={[styles.modalTitle, { color: FORM_COLORS.danger }]}>{tr('Supprimer le compte', 'Delete account')}</Text>
               <TouchableOpacity
-                style={[styles.modalBtn, styles.modalCancel]}
-                onPress={() => { setShowPasswordModal(false); setPasswordErrors({}); setPasswordForm({ current_password: '', new_password: '', confirm_password: '' }); }}
-              >
-                <Text style={styles.modalCancelText}>Annuler</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalBtn, styles.modalConfirm]}
-                onPress={handlePasswordSubmit}
-                disabled={saving}
-              >
-                {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.modalConfirmText}>Changer</Text>}
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Modal Supprimer le compte */}
-      <Modal visible={showDeleteModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: '#dc2626' }]}>
-                <Ionicons name="trash-outline" size={20} color="#dc2626" /> Supprimer le compte
-              </Text>
-              <TouchableOpacity onPress={() => setShowDeleteModal(false)}>
-                <Ionicons name="close" size={24} color="#0f172a" />
-              </TouchableOpacity>
-            </View>
-            <View style={styles.modalBody}>
-              <View style={styles.deleteWarning}>
-                <Ionicons name="warning-outline" size={24} color="#dc2626" />
-                <Text style={styles.deleteWarningTitle}>Attention ! Action irréversible</Text>
-              </View>
-              <Text style={styles.deleteWarningDesc}>
-                Toutes vos données seront définitivement supprimées :
-              </Text>
-              <View style={styles.deleteList}>
-                <Text style={styles.deleteItem}>• Vos informations personnelles</Text>
-                <Text style={styles.deleteItem}>• Votre historique d'activité</Text>
-                <Text style={styles.deleteItem}>• Vos préférences et paramètres</Text>
-              </View>
-              <Text style={styles.deleteConfirmText}>
-                Êtes-vous sûr de vouloir supprimer votre compte ? Cette action ne peut pas être annulée.
-              </Text>
-            </View>
-            <View style={styles.modalFooter}>
-              <TouchableOpacity
-                style={[styles.modalBtn, styles.modalCancel]}
                 onPress={() => setShowDeleteModal(false)}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel={tr('Fermer', 'Close')}
               >
-                <Text style={styles.modalCancelText}>Annuler</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modalBtn, styles.modalDeleteConfirm]}
-                onPress={handleDeleteAccount}
-                disabled={saving}
-              >
-                {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.modalConfirmText}>Supprimer</Text>}
+                <Ionicons name="close" size={24} color={FORM_COLORS.text} />
               </TouchableOpacity>
             </View>
+            <FormAlert
+              type="danger"
+              title={tr('Attention ! Action irréversible', 'Warning! This action cannot be undone')}
+              message={tr('Toutes vos données seront définitivement supprimées :', 'All your data will be permanently deleted:')}
+            />
+            <View style={styles.deleteList}>
+              <Text style={styles.deleteItem}>{tr('• Vos informations personnelles', '• Your personal information')}</Text>
+              <Text style={styles.deleteItem}>{tr("• Votre historique d'activité", '• Your activity history')}</Text>
+              <Text style={styles.deleteItem}>{tr('• Vos préférences et paramètres', '• Your preferences and settings')}</Text>
+            </View>
+            <Text style={styles.deleteConfirmText}>
+              {tr(
+                'Êtes-vous sûr de vouloir supprimer votre compte ? Cette action ne peut pas être annulée.',
+                'Are you sure you want to delete your account? This action cannot be undone.'
+              )}
+            </Text>
+            <FormFooter>
+              <FormButton
+                title={tr('Annuler', 'Cancel')}
+                variant="secondary"
+                onPress={() => setShowDeleteModal(false)}
+                disabled={saving}
+                style={styles.flex}
+              />
+              <FormButton
+                title={tr('Supprimer', 'Delete')}
+                variant="danger"
+                icon="trash-outline"
+                onPress={handleDeleteAccount}
+                loading={saving}
+                style={styles.flex}
+              />
+            </FormFooter>
           </View>
         </View>
       </Modal>
@@ -798,43 +823,12 @@ export default function DjamabizzProfile() {
 
 // --- Styles ---
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#f0f4f8', marginBottom: 50 
-  },
-  centered: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#f0f4f8',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 50,
-    paddingBottom: 12,
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
-  },
-  backBtn: {
-    padding: 8,
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: '#0f172a',
-  },
-  scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 20,
-    paddingBottom: 40,
-  },
+  flex: { flex: 1 },
+  centered: { paddingVertical: 80, alignItems: 'center' },
+  loadingText: { marginTop: 12, color: '#64748b' },
   profileImageContainer: {
     alignItems: 'center',
-    marginBottom: 24,
+    marginBottom: 20,
   },
   imageWrapper: {
     position: 'relative',
@@ -871,223 +865,67 @@ const styles = StyleSheet.create({
     color: '#64748b',
     marginTop: 2,
   },
-  section: {
+  onglets: { marginBottom: 22 },
+  langueLigne: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
     backgroundColor: '#fff',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0f172a',
-    marginBottom: 16,
-  },
-  form: {
-    gap: 12,
-  },
-  field: {
-    marginBottom: 4,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#334155',
-    marginBottom: 4,
-  },
-  input: {
-    backgroundColor: '#f8fafc',
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#e2e8f0',
-    borderRadius: 10,
-    paddingHorizontal: 14,
+    borderColor: FORM_COLORS.border,
     paddingVertical: 10,
-    fontSize: 15,
-    color: '#0f172a',
-  },
-  error: {
-    color: '#dc2626',
-    fontSize: 12,
-    marginTop: 4,
-  },
-  saveBtn: {
-    backgroundColor: '#065483',
-    borderRadius: 10,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
-  },
-  saveBtnText: {
-    color: '#fff',
-    fontWeight: '700',
-    fontSize: 15,
-  },
-  securityRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  securityLabel: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#0f172a',
-  },
-  securityDesc: {
-    fontSize: 13,
-    color: '#64748b',
-    marginTop: 2,
-  },
-  changePwdBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingVertical: 6,
     paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: '#065483',
-    borderRadius: 8,
+    marginBottom: 16,
   },
-  changePwdText: {
-    color: '#065483',
-    fontWeight: '600',
-    fontSize: 13,
-  },
-  actionButtons: {
-    gap: 12,
-    marginTop: 8,
-  },
-  logoutBtn: {
-    flexDirection: 'row',
+  langueIcone: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: '#e6f0fa',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 14,
-    borderWidth: 1,
-    borderColor: '#dc2626',
-    borderRadius: 12,
-    backgroundColor: '#fff',
   },
-  logoutText: {
-    color: '#dc2626',
-    fontWeight: '700',
-    fontSize: 15,
-  },
-  deleteBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 14,
-    backgroundColor: '#fee2e2',
-    borderRadius: 12,
-  },
-  deleteText: {
-    color: '#dc2626',
-    fontWeight: '700',
-    fontSize: 15,
-  },
-  // Modals
+  langueTexte: { flex: 1, fontSize: 14.5, fontWeight: '600', color: FORM_COLORS.text },
+  boutonSuppression: { marginTop: 10 },
+  // Fenêtre de confirmation de suppression
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'flex-end',
   },
   modalContent: {
     backgroundColor: '#fff',
-    borderRadius: 20,
-    width: '90%',
-    maxHeight: '80%',
-    padding: 20,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 28,
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
-    paddingBottom: 12,
-    marginBottom: 16,
+    marginBottom: 14,
   },
   modalTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '700',
-    color: '#0f172a',
-  },
-  modalBody: {
-    marginBottom: 20,
-  },
-  modalFooter: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 12,
-    borderTopWidth: 1,
-    borderTopColor: '#e2e8f0',
-    paddingTop: 16,
-  },
-  modalBtn: {
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 10,
-    minWidth: 80,
-    alignItems: 'center',
-  },
-  modalCancel: {
-    backgroundColor: '#f1f5f9',
-  },
-  modalCancelText: {
-    color: '#334155',
-    fontWeight: '600',
-  },
-  modalConfirm: {
-    backgroundColor: '#065483',
-  },
-  modalDeleteConfirm: {
-    backgroundColor: '#dc2626',
-  },
-  modalConfirmText: {
-    color: '#fff',
-    fontWeight: '700',
-  },
-  deleteWarning: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: '#fee2e2',
-    padding: 12,
-    borderRadius: 10,
-    marginBottom: 12,
-  },
-  deleteWarningTitle: {
-    color: '#dc2626',
-    fontWeight: '700',
-    fontSize: 15,
-  },
-  deleteWarningDesc: {
-    fontSize: 14,
-    color: '#0f172a',
-    marginBottom: 8,
+    color: FORM_COLORS.text,
   },
   deleteList: {
-    marginLeft: 8,
-    marginBottom: 12,
+    marginLeft: 6,
+    marginBottom: 10,
   },
   deleteItem: {
     fontSize: 14,
-    color: '#334155',
+    color: FORM_COLORS.label,
     marginBottom: 4,
   },
   deleteConfirmText: {
-    fontSize: 14,
-    color: '#64748b',
-    marginTop: 4,
+    fontSize: 13.5,
+    color: FORM_COLORS.muted,
+    marginBottom: 18,
+    lineHeight: 19,
   },
 });

@@ -1,11 +1,18 @@
+import { FORM_COLORS } from '@/components/form';
 import useDjamabizzGuard from '@/hooks/useDjamabizzGuard';
+import { useFormulaireClavier } from '@/hooks/useFormulaireClavier';
+import { trad, useLangue } from '@/i18n';
 import { deleteResource, getResource, postResource } from '@/services/api';
 import { showAlert } from '@/utils/alert';
+import { lienAvisAgent } from '@/utils/lienAvis';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useRouter } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
+import * as Clipboard from 'expo-clipboard';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { jwtDecode } from 'jwt-decode';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -13,14 +20,38 @@ import {
   Modal,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const apiUrl = process.env.EXPO_PUBLIC_STORAGE_URL || process.env.EXPO_PUBLIC_API_URI_BASE;
+
+// Libellés affichés des valeurs envoyées à l'API (statut, type, opération).
+type Libelle = { fr: string; en: string };
+const STATUTS: Record<string, Libelle> = {
+  disponible: { fr: 'Disponible', en: 'Available' },
+  reserve: { fr: 'Réservé', en: 'Reserved' },
+  vendu: { fr: 'Vendu', en: 'Sold' },
+  loue: { fr: 'Loué', en: 'Rented' },
+  archived: { fr: 'Archivé', en: 'Archived' },
+};
+const TYPES: Record<string, Libelle> = {
+  appartement: { fr: 'Appartement', en: 'Apartment' },
+  maison: { fr: 'Maison', en: 'House' },
+  terrain: { fr: 'Terrain', en: 'Land' },
+  commerce: { fr: 'Commerce', en: 'Retail space' },
+  bureau: { fr: 'Bureau', en: 'Office' },
+};
+const OPERATIONS: Record<string, Libelle> = {
+  vente: { fr: 'Vente', en: 'Sale' },
+  location: { fr: 'Location', en: 'Rent' },
+  location_saisonniere: { fr: 'Location saisonnière', en: 'Holiday rental' },
+};
 
 export default function Dashboard() {
   // ── Garde d'accès ────────────────────────────────────────────────────────
@@ -29,12 +60,19 @@ export default function Dashboard() {
   useDjamabizzGuard();
 
   const router = useRouter();
+  const { tr, locale } = useLangue();
+  const insets = useSafeAreaInsets();
+  // Barre d'état claire (sur l'en-tête bleu) uniquement quand l'écran est affiché.
+  const actif = useIsFocused();
+  const libelle = (liste: Record<string, Libelle>, valeur: string) =>
+    liste[valeur] ? tr(liste[valeur].fr, liste[valeur].en) : valeur;
 
   // États
   const [properties, setProperties] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [idAgent, setIdAgent] = useState<number | null>(null);
+  const [agentVerifie, setAgentVerifie] = useState(true);
   const [userInfo, setUserInfo] = useState<any>(null);
   const [wallet, setWallet] = useState<{ solde: number; devise: string; peut_retirer: boolean } | null>(null);
 
@@ -49,6 +87,9 @@ export default function Dashboard() {
     prix_max: '',
   });
   const [showFilterModal, setShowFilterModal] = useState(false);
+
+  // La fenêtre des filtres remonte au-dessus du clavier.
+  const clavierFiltres = useFormulaireClavier(['ville', 'prix_min', 'prix_max'], { modal: true });
 
   // États pour la suppression
   const [deleteModalVisible, setDeleteModalVisible] = useState(false);
@@ -67,6 +108,7 @@ export default function Dashboard() {
       const agentRes = await getResource(`/agents-utilisateur/${decoded.id_utilisateur}`);
       const agentId = agentRes.data.id_agent;
       setIdAgent(agentId);
+      setAgentVerifie(Boolean(agentRes.data.verifie));
 
       const userRes = await getResource(`/me?id=${decoded.id_utilisateur}`);
       if (userRes.data) {
@@ -106,7 +148,8 @@ export default function Dashboard() {
       setProperties(res.data.data || []);
     } catch (error) {
       console.error('Erreur chargement propriétés:', error);
-      showAlert('Erreur', 'Impossible de charger les propriétés');
+      // trad() : cette fonction est aussi appelée depuis des callbacks mémorisés (focus, rafraîchissement).
+      showAlert(trad('Erreur', 'Error'), trad('Impossible de charger les propriétés', 'Unable to load the properties'));
     } finally {
       setRefreshing(false);
     }
@@ -115,6 +158,18 @@ export default function Dashboard() {
   useEffect(() => {
     init();
   }, []);
+
+  // Recharge au retour sur l'écran (après une modification, un ajout, etc.).
+  const etatCourant = useRef({ idAgent, searchTerm, filters });
+  etatCourant.current = { idAgent, searchTerm, filters };
+  useFocusEffect(
+    useCallback(() => {
+      const { idAgent: agentId, searchTerm: recherche, filters: filtres } = etatCourant.current;
+      if (!agentId) return;
+      fetchProperties(agentId, recherche, filtres);
+      fetchWallet(agentId);
+    }, [])
+  );
 
   // Rafraîchissement
   const onRefresh = useCallback(() => {
@@ -174,17 +229,25 @@ export default function Dashboard() {
         const details = reponse.data?.errors
           ? Object.values(reponse.data.errors as Record<string, string[]>).flat().join('\n')
           : reponse.data?.message;
-        showAlert('Erreur', details || `Changement refusé (code ${reponse.status}).`);
+        showAlert(
+          tr('Erreur', 'Error'),
+          details || tr(`Changement refusé (code ${reponse.status}).`, `Change refused (code ${reponse.status}).`)
+        );
         return;
       }
-      showAlert('Succès', 'Statut mis à jour');
+      showAlert(tr('Succès', 'Success'), tr('Statut mis à jour', 'Status updated'));
       if (idAgent) fetchProperties(idAgent, searchTerm, filters);
     } catch (error: any) {
       // Message exact du serveur : indispensable pour distinguer un refus
       // d'autorisation (403) d'une route absente (404) ou d'une panne réseau.
       const messageServeur = error?.response?.data?.message
-        || (error?.response?.status ? `Changement refusé (code ${error.response.status}).` : null);
-      showAlert('Erreur', messageServeur || 'Impossible de changer le statut. Vérifiez votre connexion.');
+        || (error?.response?.status
+          ? tr(`Changement refusé (code ${error.response.status}).`, `Change refused (code ${error.response.status}).`)
+          : null);
+      showAlert(
+        tr('Erreur', 'Error'),
+        messageServeur || tr('Impossible de changer le statut. Vérifiez votre connexion.', 'Unable to change the status. Check your connection.')
+      );
       console.error('changement de statut', error?.response?.status, error?.response?.data);
     }
   };
@@ -199,12 +262,12 @@ export default function Dashboard() {
     if (!propertyToDelete) return;
     try {
       await deleteResource(`/proprietes/${propertyToDelete.id_propriete}`);
-      showAlert('Succès', 'Propriété supprimée');
+      showAlert(tr('Succès', 'Success'), tr('Propriété supprimée', 'Property deleted'));
       setDeleteModalVisible(false);
       setPropertyToDelete(null);
       if (idAgent) fetchProperties(idAgent, searchTerm, filters);
     } catch (error) {
-      showAlert('Erreur', 'Impossible de supprimer la propriété');
+      showAlert(tr('Erreur', 'Error'), tr('Impossible de supprimer la propriété', 'Unable to delete the property'));
     }
   };
 
@@ -226,7 +289,29 @@ export default function Dashboard() {
   };
 
   const formatPrice = (price: number, devise = 'GNF') =>
-    `${new Intl.NumberFormat('fr-FR').format(price)} ${devise}`;
+    `${new Intl.NumberFormat(locale).format(price)} ${devise}`;
+
+  const lienAvis = idAgent ? lienAvisAgent(idAgent) : '';
+
+  const copierLienAvis = async () => {
+    await Clipboard.setStringAsync(lienAvis);
+    showAlert(
+      tr('Lien copié', 'Link copied'),
+      tr(
+        'Collez-le dans un message (WhatsApp, SMS…) pour que vos clients vous laissent une note et un commentaire.',
+        'Paste it into a message (WhatsApp, SMS…) so your clients can leave you a rating and a review.'
+      )
+    );
+  };
+
+  const partagerLienAvis = () => {
+    Share.share({
+      message: tr(
+        `Votre avis compte ! Laissez-moi une note et un commentaire sur Shop Immobilier : ${lienAvis}`,
+        `Your feedback matters! Leave me a rating and a review on Shop Immobilier: ${lienAvis}`
+      ),
+    });
+  };
 
   // Rendu d'une propriété
   const renderItem = ({ item }: any) => {
@@ -271,7 +356,7 @@ export default function Dashboard() {
                   { color: statusTextColors[item.statut] || '#64748b' },
                 ]}
               >
-                {item.statut}
+                {libelle(STATUTS, item.statut)}
               </Text>
             </View>
             <View style={s.metrics}>
@@ -292,7 +377,7 @@ export default function Dashboard() {
               })}
             >
               <Ionicons name="create-outline" size={16} color="#fff" />
-              <Text style={s.actionText}>Modifier</Text>
+              <Text style={s.actionText}>{tr('Modifier', 'Edit')}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -300,7 +385,7 @@ export default function Dashboard() {
               onPress={() => confirmDelete(item)}
             >
               <Ionicons name="trash-outline" size={16} color="#fff" />
-              <Text style={s.actionText}>Supprimer</Text>
+              <Text style={s.actionText}>{tr('Supprimer', 'Delete')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -312,15 +397,16 @@ export default function Dashboard() {
     return (
       <View style={s.center}>
         <ActivityIndicator size="large" color="#065483" />
-        <Text style={{ marginTop: 12, color: '#64748b' }}>Chargement du tableau de bord...</Text>
+        <Text style={{ marginTop: 12, color: '#64748b' }}>{tr('Chargement du tableau de bord...', 'Loading dashboard...')}</Text>
       </View>
     );
   }
 
   return (
     <View style={s.container}>
-      {/* En-tête profil */}
-      <View style={s.header}>
+      {actif && <StatusBar style="light" />}
+      {/* En-tête profil (bleu du site, sous la barre d'état) */}
+      <View style={[s.header, { paddingTop: insets.top + 10 }]}>
         <TouchableOpacity
           style={s.profileButton}
           onPress={() => router.push('/djamabizz/profile')}
@@ -343,7 +429,7 @@ export default function Dashboard() {
               </Text>
             </View>
           </View>
-          <Ionicons name="chevron-forward" size={20} color="#94a3b8" />
+          <Ionicons name="chevron-forward" size={20} color="#fff" />
         </TouchableOpacity>
       </View>
 
@@ -358,9 +444,9 @@ export default function Dashboard() {
             <Ionicons name="wallet-outline" size={22} color="#fff" />
           </View>
           <View>
-            <Text style={s.walletLabel}>Mon portefeuille</Text>
+            <Text style={s.walletLabel}>{tr('Mon portefeuille', 'My wallet')}</Text>
             <Text style={s.walletAmount}>
-              {wallet ? `${new Intl.NumberFormat('fr-FR').format(wallet.solde)} ${wallet.devise}` : '...'}
+              {wallet ? `${new Intl.NumberFormat(locale).format(wallet.solde)} ${wallet.devise}` : '...'}
             </Text>
           </View>
         </View>
@@ -377,14 +463,51 @@ export default function Dashboard() {
           <View style={s.visitesIcon}>
             <Ionicons name="calendar-outline" size={20} color="#065483" />
           </View>
-          <Text style={s.visitesLabel}>Demandes de visite reçues</Text>
+          <Text style={s.visitesLabel}>{tr('Demandes de visite reçues', 'Visit requests received')}</Text>
         </View>
         <Ionicons name="chevron-forward" size={20} color="#065483" />
       </TouchableOpacity>
 
+      {/* Lien à envoyer aux clients pour recueillir des avis */}
+      {!!lienAvis && (
+        <View style={s.avisCard}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+            <View style={s.visitesIcon}>
+              <Ionicons name="star-outline" size={20} color="#065483" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={s.visitesLabel}>{tr("Mon lien d'avis clients", 'My customer review link')}</Text>
+              <Text style={s.avisLink} numberOfLines={1}>{lienAvis}</Text>
+              {!agentVerifie && (
+                <Text style={s.avisWarning}>
+                  {tr(
+                    "Profil non vérifié : le lien sera actif après validation par l'administrateur.",
+                    'Profile not verified: the link will be active once approved by the administrator.'
+                  )}
+                </Text>
+              )}
+            </View>
+          </View>
+          <TouchableOpacity
+            style={s.avisBtn}
+            onPress={copierLienAvis}
+            accessibilityLabel={tr("Copier le lien d'avis", 'Copy the review link')}
+          >
+            <Ionicons name="copy-outline" size={18} color="#065483" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[s.avisBtn, s.avisBtnPrimary]}
+            onPress={partagerLienAvis}
+            accessibilityLabel={tr("Partager le lien d'avis", 'Share the review link')}
+          >
+            <Ionicons name="share-social-outline" size={18} color="#fff" />
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Section "Mes propriétés" avec barre de recherche et filtre */}
       <View style={s.sectionHeader}>
-        <Text style={s.sectionTitle}>Mes propriétés</Text>
+        <Text style={s.sectionTitle}>{tr('Mes propriétés', 'My properties')}</Text>
         <View style={s.headerButtons}>
           <TouchableOpacity style={s.refreshBtn} onPress={onRefresh} disabled={refreshing}>
             <Ionicons
@@ -405,7 +528,7 @@ export default function Dashboard() {
           <Ionicons name="search" size={20} color="#94a3b8" style={s.searchIcon} />
           <TextInput
             style={s.searchInput}
-            placeholder="Rechercher une propriété..."
+            placeholder={tr('Rechercher une propriété...', 'Search for a property...')}
             placeholderTextColor="#94a3b8"
             value={searchTerm}
             onChangeText={setSearchTerm}
@@ -441,7 +564,7 @@ export default function Dashboard() {
           <View style={s.emptyContainer}>
             <Ionicons name="home-outline" size={64} color="#cbd5e1" />
             <Text style={{ color: '#94a3b8', marginTop: 12 }}>
-              Aucune propriété trouvée
+              {tr('Aucune propriété trouvée', 'No properties found')}
             </Text>
           </View>
         }
@@ -452,18 +575,18 @@ export default function Dashboard() {
 
       {/* Modal des filtres */}
       <Modal visible={showFilterModal} animationType="slide" transparent>
-        <View style={s.modalOverlay}>
+        <View style={[s.modalOverlay, { paddingBottom: clavierFiltres.decalageClavier }]}>
           <View style={s.modalContent}>
             <View style={s.modalHeader}>
-              <Text style={s.modalTitle}>Filtres</Text>
+              <Text style={s.modalTitle}>{tr('Filtres', 'Filters')}</Text>
               <TouchableOpacity onPress={() => setShowFilterModal(false)}>
                 <Ionicons name="close" size={24} color="#0f172a" />
               </TouchableOpacity>
             </View>
-            <ScrollView style={s.modalBody}>
+            <ScrollView {...clavierFiltres.propsScrollView} style={s.modalBody}>
               {/* Statut */}
               <View style={s.filterGroup}>
-                <Text style={s.filterLabel}>Statut</Text>
+                <Text style={s.filterLabel}>{tr('Statut', 'Status')}</Text>
                 <View style={s.filterOptions}>
                   {['', 'disponible', 'reserve', 'vendu', 'loue', 'archived'].map((status) => (
                     <TouchableOpacity
@@ -480,7 +603,7 @@ export default function Dashboard() {
                           filters.statut === status && s.filterChipTextActive,
                         ]}
                       >
-                        {status || 'Tous'}
+                        {status ? libelle(STATUTS, status) : tr('Tous', 'All')}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -506,7 +629,7 @@ export default function Dashboard() {
                           filters.type === type && s.filterChipTextActive,
                         ]}
                       >
-                        {type || 'Tous'}
+                        {type ? libelle(TYPES, type) : tr('Tous', 'All')}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -515,7 +638,7 @@ export default function Dashboard() {
 
               {/* Opération */}
               <View style={s.filterGroup}>
-                <Text style={s.filterLabel}>Opération</Text>
+                <Text style={s.filterLabel}>{tr('Opération', 'Transaction')}</Text>
                 <View style={s.filterOptions}>
                   {['', 'vente', 'location', 'location_saisonniere'].map((op) => (
                     <TouchableOpacity
@@ -532,7 +655,7 @@ export default function Dashboard() {
                           filters.operation === op && s.filterChipTextActive,
                         ]}
                       >
-                        {op || 'Toutes'}
+                        {op ? libelle(OPERATIONS, op) : tr('Toutes', 'All')}
                       </Text>
                     </TouchableOpacity>
                   ))}
@@ -541,10 +664,11 @@ export default function Dashboard() {
 
               {/* Ville */}
               <View style={s.filterGroup}>
-                <Text style={s.filterLabel}>Ville</Text>
+                <Text style={s.filterLabel}>{tr('Ville', 'City')}</Text>
                 <TextInput
+                  {...clavierFiltres.champ('ville')}
                   style={s.filterInput}
-                  placeholder="Ex: Conakry"
+                  placeholder={tr('Ex: Conakry', 'E.g. Conakry')}
                   placeholderTextColor="#94a3b8"
                   value={filters.ville}
                   onChangeText={(text) => setFilters({ ...filters, ville: text })}
@@ -554,8 +678,9 @@ export default function Dashboard() {
               {/* Prix min et max */}
               <View style={s.filterRow}>
                 <View style={[s.filterGroup, { flex: 1, marginRight: 8 }]}>
-                  <Text style={s.filterLabel}>Prix min</Text>
+                  <Text style={s.filterLabel}>{tr('Prix min', 'Min price')}</Text>
                   <TextInput
+                    {...clavierFiltres.champ('prix_min')}
                     style={s.filterInput}
                     placeholder="Min"
                     keyboardType="numeric"
@@ -564,8 +689,9 @@ export default function Dashboard() {
                   />
                 </View>
                 <View style={[s.filterGroup, { flex: 1 }]}>
-                  <Text style={s.filterLabel}>Prix max</Text>
+                  <Text style={s.filterLabel}>{tr('Prix max', 'Max price')}</Text>
                   <TextInput
+                    {...clavierFiltres.champ('prix_max')}
                     style={s.filterInput}
                     placeholder="Max"
                     keyboardType="numeric"
@@ -578,10 +704,10 @@ export default function Dashboard() {
 
             <View style={s.modalFooter}>
               <TouchableOpacity style={[s.modalBtn, s.clearBtn]} onPress={clearFilters}>
-                <Text style={s.clearBtnText}>Réinitialiser</Text>
+                <Text style={s.clearBtnText}>{tr('Réinitialiser', 'Reset')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[s.modalBtn, s.applyBtn]} onPress={applyFilters}>
-                <Text style={s.applyBtnText}>Appliquer</Text>
+                <Text style={s.applyBtnText}>{tr('Appliquer', 'Apply')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -594,12 +720,12 @@ export default function Dashboard() {
           <View style={s.deleteModalContent}>
             <View style={s.deleteModalHeader}>
               <Ionicons name="warning-outline" size={40} color="#dc2626" />
-              <Text style={s.deleteModalTitle}>Confirmer la suppression</Text>
+              <Text style={s.deleteModalTitle}>{tr('Confirmer la suppression', 'Confirm deletion')}</Text>
             </View>
             <Text style={s.deleteModalBody}>
-              Êtes-vous sûr de vouloir supprimer la propriété{' '}
-              <Text style={{ fontWeight: 'bold' }}>{propertyToDelete?.titre}</Text> ?
-              Cette action est irréversible.
+              {tr('Êtes-vous sûr de vouloir supprimer la propriété', 'Are you sure you want to delete the property')}{' '}
+              <Text style={{ fontWeight: 'bold' }}>{propertyToDelete?.titre}</Text>
+              {tr(' ? Cette action est irréversible.', '? This action cannot be undone.')}
             </Text>
             <View style={s.deleteModalFooter}>
               <TouchableOpacity
@@ -609,13 +735,13 @@ export default function Dashboard() {
                   setPropertyToDelete(null);
                 }}
               >
-                <Text style={s.cancelDeleteText}>Annuler</Text>
+                <Text style={s.cancelDeleteText}>{tr('Annuler', 'Cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[s.deleteModalBtn, s.confirmDeleteBtn]}
                 onPress={handleDelete}
               >
-                <Text style={s.confirmDeleteText}>Supprimer</Text>
+                <Text style={s.confirmDeleteText}>{tr('Supprimer', 'Delete')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -627,27 +753,33 @@ export default function Dashboard() {
 
 // Styles
 const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f0f4f8' },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 60 },
+  container: { flex: 1, backgroundColor: FORM_COLORS.espace },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 60, backgroundColor: FORM_COLORS.espace },
   header: {
-    backgroundColor: '#fff',
+    backgroundColor: FORM_COLORS.header,
     paddingHorizontal: 16,
-    paddingTop: 50,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
+    paddingBottom: 18,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
   },
   profileButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  userInfo: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#e2e8f0' },
-  avatarPlaceholder: { backgroundColor: '#065483', alignItems: 'center', justifyContent: 'center' },
+  userInfo: { flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 1 },
+  avatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#e2e8f0',
+    borderWidth: 2,
+    borderColor: '#fff',
+  },
+  avatarPlaceholder: { backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
   userText: { flexShrink: 1 },
-  userName: { fontSize: 16, fontWeight: '700', color: '#0f172a' },
-  userEmail: { fontSize: 13, color: '#64748b' },
+  userName: { fontSize: 16, fontWeight: '700', color: '#fff' },
+  userEmail: { fontSize: 13, color: 'rgba(255,255,255,0.75)' },
   walletCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -685,13 +817,34 @@ const s = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
   },
   visitesLabel: { color: '#0f172a', fontSize: 13.5, fontWeight: '700' },
+  avisCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#fff',
+    marginHorizontal: 16,
+    marginTop: 10,
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  avisLink: { color: '#64748b', fontSize: 12, marginTop: 2 },
+  avisWarning: { color: '#b45309', fontSize: 11, marginTop: 4 },
+  avisBtn: {
+    width: 38, height: 38, borderRadius: 10,
+    backgroundColor: '#eaf2f8',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  avisBtnPrimary: { backgroundColor: '#065483' },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: '#f0f4f8',
+    backgroundColor: FORM_COLORS.espace,
   },
   sectionTitle: { fontSize: 18, fontWeight: '700', color: '#0f172a' },
   headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -716,16 +869,16 @@ const s = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 8,
-    backgroundColor: '#fff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#e2e8f0',
+    backgroundColor: 'transparent',
   },
   searchInputWrapper: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#f1f5f9',
+    backgroundColor: '#fff',
     borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#dbe4ee',
     paddingHorizontal: 12,
     height: 44,
   },
@@ -739,8 +892,10 @@ const s = StyleSheet.create({
   filterBtn: {
     marginLeft: 12,
     padding: 8,
-    backgroundColor: '#f1f5f9',
+    backgroundColor: '#fff',
     borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#dbe4ee',
   },
   card: {
     flexDirection: 'row',

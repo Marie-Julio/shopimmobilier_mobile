@@ -1,11 +1,13 @@
+import FavoriBouton from '@/components/favoris/FavoriBouton';
+import { libelleValeur } from '@/constants/filters';
 import { useFormulaireClavier } from '@/hooks/useFormulaireClavier';
+import { useLangue } from '@/i18n';
 import { getResource, postResource } from '@/services/api';
 import { estAnnonceDjamabizz, LIBELLE_AGENT_MASQUE } from '@/utils/djamabizz';
 import { getStatutIndisponible } from '@/utils/statutPropriete';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
-import * as Speech from 'expo-speech';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -118,30 +120,28 @@ interface ContactForm {
 // ─────────────────────────────────────────────────────────────────────────────
 // HELPERS
 // ─────────────────────────────────────────────────────────────────────────────
-const formatPrice = (price?: number, devise = 'GNF') => {
+type Traduire = (fr: string, en: string) => string;
+
+const formatPrice = (price: number | undefined, devise = 'GNF', locale = 'fr-FR') => {
   if (!price) return 'N/A';
-  return new Intl.NumberFormat('fr-FR').format(price) + ' ' + devise;
+  return new Intl.NumberFormat(locale).format(price) + ' ' + devise;
 };
 
-const getTypeLabel = (t: string) =>
-  ({ appartement: 'Appartement', maison: 'Maison', terrain: 'Terrain',
-     commerce: 'Commerce', bureau: 'Bureau', entrepot: 'Entrepôt' }[t] ?? t);
+const getOperationLabel = (op: string, tr: Traduire) =>
+  ({ vente: tr('À vendre', 'For sale'), location: tr('À louer', 'For rent'),
+     location_saisonniere: tr('Location saisonnière', 'Holiday rental') }[op] ?? op);
 
-const getOperationLabel = (op: string) =>
-  ({ vente: 'À vendre', location: 'À louer',
-     location_saisonniere: 'Location saisonnière' }[op] ?? op);
+const getEtatLabel = (e: string, tr: Traduire) =>
+  ({ neuf: tr('Neuf', 'New'), excellent: tr('Excellent', 'Excellent'), bon: tr('Bon état', 'Good condition'),
+     renovation: tr('À rénover', 'Needs renovation'), a_renover: tr('À rénover', 'Needs renovation') }[e] ?? e);
 
-const getEtatLabel = (e: string) =>
-  ({ neuf: 'Neuf', excellent: 'Excellent', bon: 'Bon état',
-     renovation: 'À rénover', a_renover: 'À rénover' }[e] ?? e);
-
-const relativeTime = (dateStr: string) => {
+const relativeTime = (dateStr: string, tr: Traduire) => {
   const d = Math.floor((Date.now() - new Date(dateStr).getTime()) / 86400000);
-  if (d === 0) return "Aujourd'hui";
-  if (d === 1) return 'Hier';
-  if (d < 7)   return `il y a ${d}j`;
-  if (d < 30)  return `il y a ${Math.floor(d / 7)}sem`;
-  return `il y a ${Math.floor(d / 30)}mois`;
+  if (d === 0) return tr("Aujourd'hui", 'Today');
+  if (d === 1) return tr('Hier', 'Yesterday');
+  if (d < 7)   return tr(`il y a ${d}j`, `${d}d ago`);
+  if (d < 30)  return tr(`il y a ${Math.floor(d / 7)}sem`, `${Math.floor(d / 7)}w ago`);
+  return tr(`il y a ${Math.floor(d / 30)}mois`, `${Math.floor(d / 30)}mo ago`);
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -212,14 +212,13 @@ const QualityDots = ({ score }: { score: number }) => {
 export default function PropertyDetailScreen() {
   const { width } = useWindowDimensions();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { tr, langue, locale } = useLangue();
 
   const [loading, setLoading]                     = useState(true);
   const [property, setProperty]                   = useState<Property | null>(null);
   const [mainImage, setMainImage]                 = useState('');
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [showMoreDetails, setShowMoreDetails]     = useState(false);
-  const [isSpeaking, setIsSpeaking]               = useState(false);
-  const [selectedLanguage, setSelectedLanguage]   = useState('fr-FR');
   const [sending, setSending]                     = useState(false);
   const [contactForm, setContactForm]             = useState<ContactForm>(
     { nom: '', email: '', telephone: '', message: '' }
@@ -239,34 +238,36 @@ export default function PropertyDetailScreen() {
       .filter(Boolean)
       .join(', ');
     return [
-      'Bonjour,',
+      tr('Bonjour,', 'Hello,'),
       '',
-      'Je suis intéressé(e) par cette annonce vue sur Shopimmobilier :',
-      `« ${property.titre} »`,
-      `Référence : ${property.reference ?? property.id_propriete}`,
-      `Prix : ${formatPrice(property.prix, property.devise)}`,
+      tr(
+        'Je suis intéressé(e) par cette annonce vue sur Shopimmobilier :',
+        "I'm interested in this listing I saw on Shopimmobilier:"
+      ),
+      tr(`« ${property.titre} »`, `"${property.titre}"`),
+      tr(`Référence : ${property.reference ?? property.id_propriete}`, `Reference: ${property.reference ?? property.id_propriete}`),
+      tr(
+        `Prix : ${formatPrice(property.prix, property.devise, locale)}`,
+        `Price: ${formatPrice(property.prix, property.devise, locale)}`
+      ),
       // `null` = ligne à retirer. Une chaîne vide reste une ligne vide
       // volontaire : filtrer sur Boolean les supprimait aussi et le message
       // arrivait en un seul bloc compact.
-      lieu ? `Localisation : ${lieu}` : null,
-      `Lien : https://shopimmobilier.com/property/${property.id_propriete}`,
+      lieu ? tr(`Localisation : ${lieu}`, `Location: ${lieu}`) : null,
+      tr(
+        `Lien : https://shopimmobilier.com/property/${property.id_propriete}`,
+        `Link: https://shopimmobilier.com/property/${property.id_propriete}`
+      ),
       '',
-      "Pouvez-vous me donner plus d'informations ?",
+      tr("Pouvez-vous me donner plus d'informations ?", 'Could you give me more information?'),
     ].filter((ligne) => ligne !== null).join('\n');
   };
 
   const fadeAnim  = useRef(new Animated.Value(0)).current;
   const slideAnim = useRef(new Animated.Value(30)).current;
 
-  const languages = [
-    { code: 'fr-FR', flag: '🇫🇷', name: 'Français' },
-    { code: 'en-US', flag: '🇺🇸', name: 'English'  },
-    { code: 'ar-SA', flag: '🇸🇦', name: 'العربية'  },
-  ];
-
   useEffect(() => {
     fetchProperty();
-    return () => { if (isSpeaking) Speech.stop(); };
   }, [id]);
 
   const fetchProperty = async () => {
@@ -285,7 +286,7 @@ export default function PropertyDetailScreen() {
         ]).start();
       }
     } catch {
-      Alert.alert('Erreur', 'Impossible de charger la propriété');
+      Alert.alert(tr('Erreur', 'Error'), tr('Impossible de charger la propriété', 'Unable to load the property'));
       router.back();
     } finally {
       setLoading(false);
@@ -310,45 +311,19 @@ export default function PropertyDetailScreen() {
   };
 
   const handleShare = async () => {
+    const prix = formatPrice(property?.prix, property?.devise, locale);
+    const lien = `https://shopimmobilier.com/property/${property?.id_propriete}`;
     await Share.share({
-      message: `${property?.titre}\n${formatPrice(property?.prix, property?.devise)}\n\nSur Shopimmobilier https://shopimmobilier.com/property/${property?.id_propriete}`,
-    });
-  };
-
-  const readPropertyInfo = (): void => {
-    if (isSpeaking) {
-      Speech.stop();
-      setIsSpeaking(false);
-      return;
-    }
-
-    if (!property) return;
-
-    const text =
-      `${property.titre}. ` +
-      `${getTypeLabel(property.type)}, ${getOperationLabel(property.operation)}. ` +
-      `Prix: ${formatPrice(property.prix, property.devise)}. ` +
-      `Surface: ${property.surface || 'non précisée'} mètres carrés. ` +
-      (property.chambres     ? `${property.chambres} chambre${property.chambres > 1 ? 's' : ''}. ` : '') +
-      (property.salles_de_bain ? `${property.salles_de_bain} salle${property.salles_de_bain > 1 ? 's' : ''} de bain. ` : '') +
-      `Localisation: ${property.ville}${property.quartier ? ', ' + property.quartier : ''}. `;
-
-    Speech.stop();
-
-    Speech.speak(text, {
-      language: selectedLanguage,
-      pitch: 1.0,
-      rate: 0.85,
-      onStart: () => setIsSpeaking(true),
-      onDone:  () => setIsSpeaking(false),
-      onStopped: () => setIsSpeaking(false),
-      onError: () => setIsSpeaking(false),
+      message: tr(
+        `${property?.titre}\n${prix}\n\nSur Shopimmobilier ${lien}`,
+        `${property?.titre}\n${prix}\n\nOn Shopimmobilier ${lien}`
+      ),
     });
   };
 
   const handleScheduleVisit = async () => {
     if (!contactForm.nom || !contactForm.email || !contactForm.message)
-      return Alert.alert('Erreur', 'Veuillez remplir les champs obligatoires');
+      return Alert.alert(tr('Erreur', 'Error'), tr('Veuillez remplir les champs obligatoires', 'Please fill in the required fields'));
     try {
       setSending(true);
       const res = await postResource('/contacts', {
@@ -356,10 +331,10 @@ export default function PropertyDetailScreen() {
         id_propriete: id, type: 'visite',
       });
       if (res.status === 201) {
-        Alert.alert('Succès', 'Votre demande a été envoyée');
+        Alert.alert(tr('Succès', 'Success'), tr('Votre demande a été envoyée', 'Your request has been sent'));
         setContactForm({ nom: '', email: '', telephone: '', message: '' });
       }
-    } catch { Alert.alert('Erreur', "Impossible d'envoyer"); }
+    } catch { Alert.alert(tr('Erreur', 'Error'), tr("Impossible d'envoyer", 'Unable to send your request')); }
     finally { setSending(false); }
   };
 
@@ -368,14 +343,14 @@ export default function PropertyDetailScreen() {
     return (
       <View style={ss.loaderScreen}>
         <ActivityIndicator size="large" color={T.primary} />
-        <Text style={ss.loaderText}>Chargement…</Text>
+        <Text style={ss.loaderText}>{tr('Chargement…', 'Loading…')}</Text>
       </View>
     );
   }
 
   if (!property) return null;
 
-  const statutIndispo = getStatutIndisponible(property.statut);
+  const statutIndispo = getStatutIndisponible(property.statut, langue);
   const opColor = statutIndispo?.color ?? OPERATION_COLOR[property.operation] ?? T.primary;
 
   // ── Annonce publiée par un compte DjamaBizz ────────────────────────────
@@ -390,16 +365,22 @@ export default function PropertyDetailScreen() {
   const exteriorAmenities: Array<{ icon: keyof typeof Ionicons.glyphMap; label: string }> = [];
   const serviceAmenities:  Array<{ icon: keyof typeof Ionicons.glyphMap; label: string }> = [];
 
-  if (property.meuble)           interiorAmenities.push({ icon: 'bed-outline',             label: 'Meublé'             });
-  if (property.climatisation)    interiorAmenities.push({ icon: 'snow-outline',             label: 'Climatisation'      });
-  if (property.parking)          exteriorAmenities.push({ icon: 'car-outline',              label: 'Parking'            });
-  if (property.jardin)           exteriorAmenities.push({ icon: 'leaf-outline',             label: 'Jardin'             });
-  if (property.piscine)          exteriorAmenities.push({ icon: 'water-outline',            label: 'Piscine'            });
-  if (property.ascenseur)        exteriorAmenities.push({ icon: 'arrow-up-outline',         label: 'Ascenseur'          });
-  if (property.forage)           serviceAmenities.push({ icon: 'construct-outline',         label: 'Forage'             });
-  if (property.groupe_electrogene) serviceAmenities.push({ icon: 'flash-outline',           label: 'Groupe électrogène' });
-  if (property.electricite)      serviceAmenities.push({ icon: 'bulb-outline',              label: property.electricite });
-  if (property.niveau_securite)  serviceAmenities.push({ icon: 'shield-checkmark-outline',  label: `Sécurité: ${property.niveau_securite}` });
+  if (property.meuble)           interiorAmenities.push({ icon: 'bed-outline',             label: tr('Meublé', 'Furnished')                 });
+  if (property.climatisation)    interiorAmenities.push({ icon: 'snow-outline',             label: tr('Climatisation', 'Air conditioning')   });
+  if (property.parking)          exteriorAmenities.push({ icon: 'car-outline',              label: tr('Parking', 'Parking')                  });
+  if (property.jardin)           exteriorAmenities.push({ icon: 'leaf-outline',             label: tr('Jardin', 'Garden')                    });
+  if (property.piscine)          exteriorAmenities.push({ icon: 'water-outline',            label: tr('Piscine', 'Swimming pool')            });
+  if (property.ascenseur)        exteriorAmenities.push({ icon: 'arrow-up-outline',         label: tr('Ascenseur', 'Lift')                   });
+  if (property.forage)           serviceAmenities.push({ icon: 'construct-outline',         label: tr('Forage', 'Borehole')                  });
+  if (property.groupe_electrogene) serviceAmenities.push({ icon: 'flash-outline',           label: tr('Groupe électrogène', 'Generator')     });
+  if (property.electricite)      serviceAmenities.push({
+    icon: 'bulb-outline',
+    label: tr(property.electricite, `Electricity: ${libelleValeur(property.electricite, langue)}`),
+  });
+  if (property.niveau_securite)  serviceAmenities.push({
+    icon: 'shield-checkmark-outline',
+    label: tr(`Sécurité: ${property.niveau_securite}`, `Security: ${libelleValeur(property.niveau_securite, langue)}`),
+  });
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
@@ -432,9 +413,14 @@ export default function PropertyDetailScreen() {
             <TouchableOpacity style={ss.heroIconBtn} onPress={() => router.back()}>
               <Ionicons name="arrow-back" size={20} color="#fff" />
             </TouchableOpacity>
-            <TouchableOpacity style={ss.heroIconBtn} onPress={handleShare}>
-              <Ionicons name="share-outline" size={20} color="#fff" />
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={ss.heroIconBtn}>
+                <FavoriBouton type="propriete" id={Number(property.id_propriete ?? id)} taille={20} couleur="#fff" />
+              </View>
+              <TouchableOpacity style={ss.heroIconBtn} onPress={handleShare}>
+                <Ionicons name="share-outline" size={20} color="#fff" />
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* Prev / Next */}
@@ -453,8 +439,8 @@ export default function PropertyDetailScreen() {
           <View style={[ss.opBadge, { backgroundColor: opColor }]}>
             <Text style={ss.opBadgeText}>
               {statutIndispo
-                ? `${getOperationLabel(property.operation)} · ${statutIndispo.label}`
-                : getOperationLabel(property.operation)}
+                ? `${getOperationLabel(property.operation, tr)} · ${statutIndispo.label}`
+                : getOperationLabel(property.operation, tr)}
             </Text>
           </View>
 
@@ -471,7 +457,7 @@ export default function PropertyDetailScreen() {
           {property.featured && (
             <View style={ss.featuredBadge}>
               <Ionicons name="star" size={11} color="#fff" />
-              <Text style={ss.featuredText}>En vedette</Text>
+              <Text style={ss.featuredText}>{tr('En vedette', 'Featured')}</Text>
             </View>
           )}
         </View>
@@ -498,7 +484,7 @@ export default function PropertyDetailScreen() {
         {/* ── CARD: PRICE + TITLE ── */}
         <Animated.View style={[ss.infoCard, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
           {/* Price */}
-          <Text style={ss.price}>{formatPrice(property.prix, property.devise)}</Text>
+          <Text style={ss.price}>{formatPrice(property.prix, property.devise, locale)}</Text>
           <Text style={ss.title}>{property.titre}</Text>
 
           {/* Location */}
@@ -514,18 +500,20 @@ export default function PropertyDetailScreen() {
           <View style={ss.metaRow}>
             <View style={ss.metaPill}>
               <Ionicons name="time-outline" size={12} color={T.muted} />
-              <Text style={ss.metaText}>{relativeTime(property.date_publication)}</Text>
+              <Text style={ss.metaText}>{relativeTime(property.date_publication, tr)}</Text>
             </View>
             {property.views !== undefined && (
               <View style={ss.metaPill}>
                 <Ionicons name="eye-outline" size={12} color={T.muted} />
-                <Text style={ss.metaText}>{property.views} vues</Text>
+                <Text style={ss.metaText}>
+                  {tr(`${property.views} vues`, `${property.views} view${property.views === 1 ? '' : 's'}`)}
+                </Text>
               </View>
             )}
             {property.etat && (
               <View style={[ss.metaPill, { backgroundColor: T.accent, borderColor: T.primary + '30' }]}>
                 <Text style={[ss.metaText, { color: T.primary, fontWeight: '700' }]}>
-                  {getEtatLabel(property.etat)}
+                  {getEtatLabel(property.etat, tr)}
                 </Text>
               </View>
             )}
@@ -547,20 +535,20 @@ export default function PropertyDetailScreen() {
               <StatChip icon="resize"        value={`${property.surface}`} label="m²"      />
             )}
             {property.chambres > 0 && (
-              <StatChip icon="bed"           value={`${property.chambres}`} label="ch."    />
+              <StatChip icon="bed"           value={`${property.chambres}`} label={tr('ch.', 'bed')}    />
             )}
             {property.salles_de_bain > 0 && (
-              <StatChip icon="water"         value={`${property.salles_de_bain}`} label="sdb" />
+              <StatChip icon="water"         value={`${property.salles_de_bain}`} label={tr('sdb', 'bath')} />
             )}
             {property.annee_construction && (
-              <StatChip icon="calendar"      value={`${property.annee_construction}`} label="année" />
+              <StatChip icon="calendar"      value={`${property.annee_construction}`} label={tr('année', 'year built')} />
             )}
           </View>
 
           {/* Quality score */}
           {property.qualite_score !== undefined && (
             <View style={ss.qualityRow}>
-              <Text style={ss.qualityLabel}>Qualité</Text>
+              <Text style={ss.qualityLabel}>{tr('Qualité', 'Quality')}</Text>
               <QualityDots score={property.qualite_score} />
             </View>
           )}
@@ -584,11 +572,11 @@ export default function PropertyDetailScreen() {
         {/* ── CARD: ÉQUIPEMENTS ── */}
         {(interiorAmenities.length + exteriorAmenities.length + serviceAmenities.length) > 0 && (
           <View style={ss.card}>
-            <SectionHeader title="Équipements" />
+            <SectionHeader title={tr('Équipements', 'Amenities')} />
 
             {interiorAmenities.length > 0 && (
               <>
-                <Text style={ss.amenityGroupLabel}>Intérieur</Text>
+                <Text style={ss.amenityGroupLabel}>{tr('Intérieur', 'Interior')}</Text>
                 <View style={ss.amenityGrid}>
                   {interiorAmenities.map((a, i) => <AmenityPill key={i} {...a} />)}
                 </View>
@@ -596,7 +584,7 @@ export default function PropertyDetailScreen() {
             )}
             {exteriorAmenities.length > 0 && (
               <>
-                <Text style={[ss.amenityGroupLabel, { marginTop: 12 }]}>Extérieur</Text>
+                <Text style={[ss.amenityGroupLabel, { marginTop: 12 }]}>{tr('Extérieur', 'Exterior')}</Text>
                 <View style={ss.amenityGrid}>
                   {exteriorAmenities.map((a, i) => <AmenityPill key={i} {...a} />)}
                 </View>
@@ -604,7 +592,7 @@ export default function PropertyDetailScreen() {
             )}
             {serviceAmenities.length > 0 && (
               <>
-                <Text style={[ss.amenityGroupLabel, { marginTop: 12 }]}>Services</Text>
+                <Text style={[ss.amenityGroupLabel, { marginTop: 12 }]}>{tr('Services', 'Utilities')}</Text>
                 <View style={ss.amenityGrid}>
                   {serviceAmenities.map((a, i) => <AmenityPill key={i} {...a} />)}
                 </View>
@@ -613,49 +601,10 @@ export default function PropertyDetailScreen() {
           </View>
         )}
 
-        {/* ── CARD: LECTEUR VOCAL ── */}
-        <View style={ss.card}>
-          <SectionHeader title="Écouter la description" icon="volume-high-outline" />
-          <View style={ss.langRow}>
-            {languages.map(l => (
-              <TouchableOpacity
-                key={l.code}
-                style={[ss.langBtn, selectedLanguage === l.code && ss.langBtnOn]}
-                onPress={() => setSelectedLanguage(l.code)}
-              >
-                <Text style={ss.langFlag}>{l.flag}</Text>
-                <Text style={[ss.langName, selectedLanguage === l.code && ss.langNameOn]}>
-                  {l.name}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          <TouchableOpacity
-            style={[ss.speechBtn, isSpeaking && ss.speechBtnActive]}
-            onPress={readPropertyInfo}
-            activeOpacity={0.85}
-          >
-            <LinearGradient
-              colors={isSpeaking ? [T.danger, '#FF8080'] : [T.primary, '#0a80c4']}
-              start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }}
-              style={ss.speechGradient}
-            >
-              <Ionicons
-                name={isSpeaking ? 'stop-circle' : 'play-circle'}
-                size={22}
-                color="#fff"
-              />
-              <Text style={ss.speechBtnText}>
-                {isSpeaking ? 'Arrêter' : `Lire en ${languages.find(l => l.code === selectedLanguage)?.name}`}
-              </Text>
-            </LinearGradient>
-          </TouchableOpacity>
-        </View>
-
         {/* ── CARD: PUBLIÉ PAR L'AGENCE (annonce DjamaBizz) ── */}
         {property.agent && agentMasque && (
           <View style={ss.card}>
-            <SectionHeader title="Publié par" />
+            <SectionHeader title={tr('Publié par', 'Listed by')} />
 
             <View style={ss.agentHeader}>
               <Image
@@ -664,15 +613,17 @@ export default function PropertyDetailScreen() {
               />
               <View style={{ flex: 1, marginTop: -20 }}>
                 <Text style={ss.agentName}>{LIBELLE_AGENT_MASQUE}</Text>
-                <Text style={ss.agentTitle}>Annonce gérée par l'agence</Text>
+                <Text style={ss.agentTitle}>{tr('Annonce gérée par l\'agence', 'Listing managed by the agency')}</Text>
               </View>
             </View>
 
             <View style={ss.masqueNotice}>
               <Ionicons name="shield-checkmark-outline" size={16} color={T.primary} />
               <Text style={ss.masqueNoticeText}>
-                Pour visiter ce bien ou obtenir plus d'informations, utilisez le
-                formulaire ci-dessous : un conseiller vous recontacte.
+                {tr(
+                  'Pour visiter ce bien ou obtenir plus d\'informations, utilisez le formulaire ci-dessous : un conseiller vous recontacte.',
+                  'To visit this property or get more information, use the form below: an advisor will get back to you.'
+                )}
               </Text>
             </View>
           </View>
@@ -681,7 +632,7 @@ export default function PropertyDetailScreen() {
         {/* ── CARD: AGENT ── */}
         {property.agent && !agentMasque && (
           <View style={ss.card}>
-            <SectionHeader title="Agent" />
+            <SectionHeader title={tr('Agent', 'Agent')} />
 
             <View style={ss.agentHeader}>
               <Image
@@ -696,7 +647,7 @@ export default function PropertyDetailScreen() {
                 <Text style={ss.agentName}>
                   {property.agent.utilisateur?.prenom} {property.agent.utilisateur?.nom}
                 </Text>
-                <Text style={ss.agentTitle}>{property.agent.titre ?? 'Agent Immobilier'}</Text>
+                <Text style={ss.agentTitle}>{property.agent.titre ?? tr('Agent Immobilier', 'Real Estate Agent')}</Text>
                 {property.agent.note_moyenne !== undefined && (
                   <View style={ss.ratingRow}>
                     {[1, 2, 3, 4, 5].map(s => (
@@ -723,7 +674,7 @@ export default function PropertyDetailScreen() {
                   }}
                 >
                   <Ionicons name="call" size={16} color="#fff" />
-                  <Text style={ss.agentBtnText}>Appeler</Text>
+                  <Text style={ss.agentBtnText}>{tr('Appeler', 'Call')}</Text>
                 </TouchableOpacity>
               )}
               {property.agent.whatsapp && (
@@ -747,7 +698,7 @@ export default function PropertyDetailScreen() {
                   onPress={() => Linking.openURL(`mailto:${property.agent!.email}`)}
                 >
                   <Ionicons name="mail" size={16} color="#fff" />
-                  <Text style={ss.agentBtnText}>Email</Text>
+                  <Text style={ss.agentBtnText}>{tr('Email', 'Email')}</Text>
                 </TouchableOpacity>
               )}
             </View>
@@ -755,13 +706,14 @@ export default function PropertyDetailScreen() {
         )}
 
         {/* ── CARD: FORMULAIRE VISITE ── */}
-        <View style={ss.card}>
-          <SectionHeader title="Demander une visite" />
+        {/* Dès qu'un champ est touché, tout le formulaire remonte en haut de l'écran. */}
+        <View {...clavier.bloc('visite')} style={ss.card}>
+          <SectionHeader title={tr('Demander une visite', 'Request a viewing')} />
 
           {[
-            { key: 'nom',       placeholder: 'Votre nom *',          keyboard: 'default'       as const },
-            { key: 'email',     placeholder: 'Votre email *',         keyboard: 'email-address' as const },
-            { key: 'telephone', placeholder: 'Votre téléphone',       keyboard: 'phone-pad'     as const },
+            { key: 'nom',       placeholder: tr('Votre nom *', 'Your name *'),                keyboard: 'default'       as const },
+            { key: 'email',     placeholder: tr('Votre email *', 'Your email *'),             keyboard: 'email-address' as const },
+            { key: 'telephone', placeholder: tr('Votre téléphone', 'Your phone number'),      keyboard: 'phone-pad'     as const },
           ].map(f => (
             <TextInput
               key={f.key}
@@ -777,7 +729,7 @@ export default function PropertyDetailScreen() {
           <TextInput
             {...clavier.champ('message', { multiligne: true })}
             style={[ss.input, ss.textArea]}
-            placeholder="Message *"
+            placeholder={tr('Message *', 'Message *')}
             placeholderTextColor={T.muted}
             numberOfLines={4}
             value={contactForm.message}
@@ -799,7 +751,7 @@ export default function PropertyDetailScreen() {
                 ? <ActivityIndicator color="#fff" size="small" />
                 : <>
                     <Ionicons name="calendar" size={18} color="#fff" />
-                    <Text style={ss.submitText}>Envoyer la demande</Text>
+                    <Text style={ss.submitText}>{tr('Envoyer la demande', 'Send request')}</Text>
                   </>
               }
             </LinearGradient>
@@ -808,6 +760,7 @@ export default function PropertyDetailScreen() {
 
 
         <View style={{ height: 80 }} />
+        {clavier.espaceClavier}
       </ScrollView>
     </View>
   );
@@ -836,14 +789,14 @@ const ss = StyleSheet.create({
   },
   heroIconBtn: {
     width: 40, height: 40, borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.40)',
+    backgroundColor: 'rgba(6,84,131,0.65)',
     justifyContent: 'center', alignItems: 'center',
   },
 
   navBtn: {
     position: 'absolute', top: '50%', marginTop: -20,
     width: 40, height: 40, borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.35)',
+    backgroundColor: 'rgba(6,84,131,0.55)',
     justifyContent: 'center', alignItems: 'center',
     zIndex: 8,
   },
@@ -858,7 +811,7 @@ const ss = StyleSheet.create({
 
   imgCounter: {
     position: 'absolute', bottom: 14, right: 16,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(6,84,131,0.65)',
     paddingHorizontal: 10, paddingVertical: 4, borderRadius: 10,
   },
   imgCounterText: { color: '#fff', fontSize: 12, fontWeight: '600' },
@@ -973,26 +926,6 @@ const ss = StyleSheet.create({
     borderRadius: 20, borderWidth: 1, borderColor: T.primary + '25',
   },
   amenityText: { fontSize: 12, color: T.primary, fontWeight: '700' },
-
-  // ── Speech ──
-  langRow: { flexDirection: 'row', gap: 8, marginBottom: 14, flexWrap: 'wrap' },
-  langBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 20,
-    backgroundColor: T.bg, borderWidth: 1.5, borderColor: T.border,
-  },
-  langBtnOn:   { backgroundColor: T.accent, borderColor: T.primary },
-  langFlag:    { fontSize: 16 },
-  langName:    { fontSize: 12, color: T.muted, fontWeight: '500' },
-  langNameOn:  { color: T.primary, fontWeight: '700' },
-
-  speechBtn:       { borderRadius: 16, overflow: 'hidden' },
-  speechBtnActive: { opacity: 0.9 },
-  speechGradient: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 10, paddingVertical: 14, borderRadius: 16,
-  },
-  speechBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
 
   // ── Agent ──
   agentHeader: { flexDirection: 'row', gap: 14, marginBottom: 16, alignItems: 'center' },

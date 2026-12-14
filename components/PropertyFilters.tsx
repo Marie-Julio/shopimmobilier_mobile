@@ -9,8 +9,9 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { FILTER_OPTIONS } from '../constants/filters';
+import { getFilterOptions } from '../constants/filters';
 import { Filters } from '../hooks/useProperties.js';
+import { useLangue } from '../i18n';
 
 interface PropertyFiltersProps {
   visible: boolean;
@@ -29,7 +30,9 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
   onApply,
   onClear,
 }) => {
+  const { tr, langue } = useLangue();
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const FILTER_OPTIONS = getFilterOptions(langue);
 
   return (
     <Modal
@@ -41,8 +44,8 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
       <View style={styles.container}>
         <View style={styles.content}>
           <View style={styles.header}>
-            <Text style={styles.title}>Filtres</Text>
-            <TouchableOpacity onPress={onClose}>
+            <Text style={styles.title}>{tr('Filtres', 'Filters')}</Text>
+            <TouchableOpacity onPress={onClose} accessibilityLabel={tr('Fermer', 'Close')}>
               <Ionicons name="close" size={24} color="#333" />
             </TouchableOpacity>
           </View>
@@ -50,7 +53,7 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
           <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
             {/* Type de propriété */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Type de propriété</Text>
+              <Text style={styles.sectionTitle}>{tr('Type de propriété', 'Property type')}</Text>
               <View style={styles.options}>
                 {FILTER_OPTIONS.types.map((option) => (
                   <TouchableOpacity
@@ -74,7 +77,7 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
 
             {/* Type d'opération */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Type d'opération</Text>
+              <Text style={styles.sectionTitle}>{tr('Type d’opération', 'Transaction type')}</Text>
               <View style={styles.options}>
                 {FILTER_OPTIONS.operations.map((option) => (
                   <TouchableOpacity
@@ -98,7 +101,7 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
 
             {/* Prix */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Prix (GNF)</Text>
+              <Text style={styles.sectionTitle}>{tr('Prix (GNF)', 'Price (GNF)')}</Text>
               <View style={styles.row}>
                 <TextInput
                   style={[styles.input, styles.halfInput]}
@@ -119,7 +122,7 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
 
             {/* Ville */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Ville</Text>
+              <Text style={styles.sectionTitle}>{tr('Ville', 'City')}</Text>
               <View style={styles.options}>
                 {FILTER_OPTIONS.villes.map((option) => (
                   <TouchableOpacity
@@ -143,10 +146,10 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
 
             {/* Quartier */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Quartier</Text>
+              <Text style={styles.sectionTitle}>{tr('Quartier', 'Neighbourhood')}</Text>
               <TextInput
                 style={styles.input}
-                placeholder="Nom du quartier"
+                placeholder={tr('Nom du quartier', 'Neighbourhood name')}
                 value={filters.quartier}
                 onChangeText={(text) => onFilterChange('quartier', text)}
               />
@@ -154,7 +157,7 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
 
             {/* Chambres */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Chambres minimum</Text>
+              <Text style={styles.sectionTitle}>{tr('Chambres minimum', 'Minimum bedrooms')}</Text>
               <TextInput
                 style={styles.input}
                 placeholder="0"
@@ -166,11 +169,11 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
 
             {/* Équipements */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Équipements</Text>
+              <Text style={styles.sectionTitle}>{tr('Équipements', 'Amenities')}</Text>
               {[
-                { key: 'meuble' as const, label: 'Meublé' },
-                { key: 'climatisation' as const, label: 'Climatisation' },
-                { key: 'parking' as const, label: 'Parking' },
+                { key: 'meuble' as const, label: tr('Meublé', 'Furnished') },
+                { key: 'climatisation' as const, label: tr('Climatisation', 'Air conditioning') },
+                { key: 'parking' as const, label: tr('Parking', 'Parking') },
               ].map((item) => (
                 <TouchableOpacity
                   key={item.key}
@@ -194,12 +197,14 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
               onPress={() => setShowAdvanced(!showAdvanced)}
             >
               <Text style={styles.advancedButtonText}>
-                {showAdvanced ? 'Masquer' : 'Afficher'} les filtres avancés
+                {showAdvanced
+                  ? tr('Masquer les filtres avancés', 'Hide advanced filters')
+                  : tr('Afficher les filtres avancés', 'Show advanced filters')}
               </Text>
               <Ionicons 
                 name={showAdvanced ? 'chevron-up' : 'chevron-down'} 
                 size={20} 
-                color="#007AFF" 
+                color="#065483" 
               />
             </TouchableOpacity>
 
@@ -207,7 +212,7 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
               <>
                 {/* État du bien */}
                 <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>État du bien</Text>
+                  <Text style={styles.sectionTitle}>{tr('État du bien', 'Property condition')}</Text>
                   <View style={styles.options}>
                     {FILTER_OPTIONS.etats.map((option) => (
                       <TouchableOpacity
@@ -231,7 +236,7 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
 
                 {/* Électricité */}
                 <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>Électricité</Text>
+                  <Text style={styles.sectionTitle}>{tr('Électricité', 'Electricity')}</Text>
                   <View style={styles.options}>
                     {FILTER_OPTIONS.electriciteOptions.map((option) => (
                       <TouchableOpacity
@@ -255,7 +260,7 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
 
                 {/* Niveau de bruit */}
                 <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>Niveau de bruit du quartier</Text>
+                  <Text style={styles.sectionTitle}>{tr('Niveau de bruit du quartier', 'Neighbourhood noise level')}</Text>
                   <View style={styles.options}>
                     {FILTER_OPTIONS.quartierBruitOptions.map((option) => (
                       <TouchableOpacity
@@ -279,7 +284,7 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
 
                 {/* Niveau de sécurité */}
                 <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>Niveau de sécurité</Text>
+                  <Text style={styles.sectionTitle}>{tr('Niveau de sécurité', 'Security level')}</Text>
                   <View style={styles.options}>
                     {FILTER_OPTIONS.niveauSecuriteOptions.map((option) => (
                       <TouchableOpacity
@@ -303,10 +308,10 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
 
                 {/* Services supplémentaires */}
                 <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>Services</Text>
+                  <Text style={styles.sectionTitle}>{tr('Services', 'Utilities')}</Text>
                   {[
-                    { key: 'forage' as const, label: 'Forage' },
-                    { key: 'groupe_electrogene' as const, label: 'Groupe électrogène' },
+                    { key: 'forage' as const, label: tr('Forage', 'Borehole') },
+                    { key: 'groupe_electrogene' as const, label: tr('Groupe électrogène', 'Generator') },
                   ].map((item) => (
                     <TouchableOpacity
                       key={item.key}
@@ -329,7 +334,7 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
 
           <View style={styles.footer}>
             <TouchableOpacity style={styles.clearButton} onPress={onClear}>
-              <Text style={styles.clearButtonText}>Effacer tout</Text>
+              <Text style={styles.clearButtonText}>{tr('Effacer tout', 'Clear all')}</Text>
             </TouchableOpacity>
             <TouchableOpacity 
               style={styles.applyButton} 
@@ -338,7 +343,7 @@ const PropertyFilters: React.FC<PropertyFiltersProps> = ({
                 onClose();
               }}
             >
-              <Text style={styles.applyButtonText}>Appliquer</Text>
+              <Text style={styles.applyButtonText}>{tr('Appliquer', 'Apply')}</Text>
             </TouchableOpacity>
           </View>
         </View>

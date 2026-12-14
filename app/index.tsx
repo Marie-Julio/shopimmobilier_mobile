@@ -1,3 +1,5 @@
+import LangueSelecteur from '@/components/LangueSelecteur';
+import { useLangue } from '@/i18n';
 import { router } from 'expo-router';
 import React, { useEffect, useRef } from 'react';
 import {
@@ -64,6 +66,7 @@ const FloatingParticle = ({ delay, size, startX, startY }: any) => {
 };
 
 export default function SplashScreen() {
+  const { tr } = useLangue();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(0.3)).current;
   const rotateAnim = useRef(new Animated.Value(0)).current;
@@ -178,10 +181,10 @@ export default function SplashScreen() {
         </View>
 
         {/* Slogan */}
-        <Text style={styles.tagline}>Votre partenaire immobilier</Text>
+        <Text style={styles.tagline}>{tr('Votre partenaire immobilier', 'Your real estate partner')}</Text>
         
         {/* Sous-titre */}
-        <Text style={styles.subtagline}>Trouvez le bien de vos rêves</Text>
+        <Text style={styles.subtagline}>{tr('Trouvez le bien de vos rêves', 'Find your dream property')}</Text>
 
         {/* Bouton sans LinearGradient */}
         <TouchableOpacity
@@ -189,10 +192,10 @@ export default function SplashScreen() {
           onPress={() => router.replace('/(tabs)')}
           activeOpacity={0.8}
           accessibilityRole="button"
-          accessibilityLabel="Découvrir"
+          accessibilityLabel={tr('Découvrir', 'Discover')}
         >
           <View style={styles.buttonBackground}>
-            <Text style={styles.buttonText}>Découvrir</Text>
+            <Text style={styles.buttonText}>{tr('Découvrir', 'Discover')}</Text>
           </View>
         </TouchableOpacity>
 
@@ -204,6 +207,9 @@ export default function SplashScreen() {
         </View>
 
       </Animated.View>
+
+      {/* Choix de la langue dès le premier lancement (discret, en haut à droite) */}
+      <LangueSelecteur style={styles.langue} />
     </View>
   );
 }
@@ -314,5 +320,11 @@ const styles = StyleSheet.create({
   loadingDotActive: {
     width: 20,
     backgroundColor: '#EC9107',
+  },
+  langue: {
+    position: 'absolute',
+    top: (StatusBar.currentHeight ?? 44) + 12,
+    right: 16,
+    opacity: 0.9,
   },
 });
